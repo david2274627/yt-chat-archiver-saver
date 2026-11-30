@@ -266,6 +266,18 @@
   - 側欄場次清單、各項與批次的匯出／刪除、匯入預覽、「確認中」3 小時上限（commit `b1e924b`）。
   - SPEC v57、CHANGELOG、測試清單、報告（本段落所在的 commit）。
 
+- v58／T7-a.1（`docs/review-2026-11-17.md` 第 39～39.2 節；報告為 `docs/reports/2026-11-30-t7a-backend.md` 的「T7-a.1」一節）：
+  - 審查十一第 39～39.2 節（commit `2298cb2`）。
+  - 先匯出再刪除只在下載完成才刪、匯入分批、狀態不明與補抓結束時間、metaVerified 覆蓋標題、fixStreamMeta 的 include 重試與 all（commit `b2c5679`）。
+  - 後台捲軸一直顯示（commit `0237dd2`）。
+  - P7 投票展開／收合紀錄的後備比對、dom-notes 2.12 背景分頁（commit `3012e9d`）。
+  - SPEC v58、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v58（2026-11-30，T7-a.1）
+- 第 8 節 T7-a：先匯出再刪除的資料保護、大檔匯入、狀態不明、捲軸。
+- F-14：`metaVerified` 時標題與頻道以頁面為準（P4 `meta-overwrite`）；`fixStreamMeta` 的 include 重試、`{ all: true }`。
+- 訊息：`REFRESH_ENDED`；`STREAMS_CHANGED` 加 `updated`。
+
 ### 規格 v57（2026-11-30，T7-a）
 - 第 8 節 T7-a：實作細節（`src/sessions.js`、`styles/backend.css`、狀態、斷線重接分組、檔名、0 則與 `unknown_stream` 的說明）。
 - 訊息：`STREAMS_CHANGED`、`OPEN_STREAMS`；`EXPORT_STREAM` 的 `videoIds`；匯入預覽 `newStreams`／`newMessages`。
