@@ -459,6 +459,7 @@
     const p1 = recs.filter((x) => x.p === 'P1').pop();
     eq([p1.d.own.tempStored, p1.d.own.tempDropped, p1.d.own.tempPending], [3, 1, 0]);
     eq([p1.d.own.tempAliased, p1.d.own.events.whileDetached], [2, 1], 'v54 P1 tempAliased／whileDetached');
+    eq([p1.d.rev, typeof p1.d.pageLoadedAt, p1.d.own.tempHidden], [56, 'number', 0], 'v56（38.5）P1 擷取端修訂、分頁載入時間、背景時的暫時 id');
   });
 
   test('T6.2（32.11）SC／超級貼圖的金額存原生完整文字（含幣別前綴）：HK$170.00、US$5.00、¥500、€5,00、NT$1,500.00', () => {

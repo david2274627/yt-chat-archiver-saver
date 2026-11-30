@@ -440,6 +440,7 @@
         ownTempSeen: 0, ownTempStored: 0, ownTempDropped: 0, ownReplacedTemp: 0, ownReplacedRemoved: 0, ownReplacedSwap: 0, ownInPlaceMerged: 0, ownLate: 0, idChanges: 0, idFromEmpty: 0, pageRemoved: 0,
         // v54（35.3 第 1 點）tempAliased：暫時 id → 正式 id（同一個節點）合併的次數；idWhileDetached：插回時 id 已不同的次數（事件）
         tempAliased: 0, idWhileDetached: 0,
+        ownTempHidden: 0, // v56（38.5 第 2 點）暫時節點出現時分頁在背景（document.hidden）的次數
         // v51（T6.2，32.7）時間解析在未來而往前推、重建後早於擷取超過 24 小時
         clockFuture: 0, clockAmbiguous: 0,
         // v52（T6.3，33.1）videoId 不一致（不換場次、暫停）的次數；降落當成結束訊號的次數
@@ -784,6 +785,7 @@
       for (const e of st.recent) if (m.id && e.id === m.id) { e.reborn = true; e.el = el; e.list = st.items; e.removedAt = null; }
       if (isTemp(m.id)) {
         st.stats.ownTempSeen++;
+        if (doc.hidden) st.stats.ownTempHidden++;
         // v52（33.8.3）暫時節點本身照常存（之後正式節點出現時合併成一筆）：tempStored
         if (m.tsSource === 'arrival') st.stats.ownTempStored++;
         if (!st.recent.some((e) => e.id === m.id)) probeOwn('temp-seen', null, el, m, { how, tsSource: m.tsSource || null });
@@ -1269,7 +1271,11 @@
           merged: { temp: s.ownReplacedTemp, removed: s.ownReplacedRemoved, swap: s.ownReplacedSwap, late: s.ownLate, inPlace: s.ownInPlaceMerged },
           tempAliased: s.tempAliased, // v54（35.3 第 1 點）
           events: { idChanges: s.idChanges, idFromEmpty: s.idFromEmpty, pageRemoved: s.pageRemoved, whileDetached: s.idWhileDetached },
-          recent: st.ownRecent.slice() } };
+          tempHidden: s.ownTempHidden, // v56（38.5 第 2 點）
+          recent: st.ownRecent.slice() },
+        // v56（T6.6，審查十一 38.5 第 2 點）判讀「沒等到」偏多：分頁載入時間（epoch ms）與擷取端程式修訂號（沒有＝v55 以前的程式）
+        pageLoadedAt: typeof performance !== 'undefined' && performance.timeOrigin ? Math.round(performance.timeOrigin) : null,
+        rev: C.CAPTURE_REV ?? null };
       if (s.captured || final) console.info('[ytcas] 收錄統計' + (final ? '（結束）' : ''), obj);
       // F-20 P1／P2：同一份統計寫入診斷記錄（只有筆數）；時間來源一併記錄，供開播判斷驗證
       diag('P1', final ? 'stats-final' : 'stats', Object.assign({}, obj, { times: {
