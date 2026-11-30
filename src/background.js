@@ -1130,19 +1130,45 @@ function metaPollDue(videoId, s, now) {
   }
   return null;
 }
+// v56（T6.6，審查十一 38.5 第 1 點）實機：直播中約每 1 分鐘重抓一次（3 小時約 70 次），規格是 5 分鐘。
+// 原因：metaPoll 只在 SW 記憶體。聊天不密集時 SW 休眠，chrome.alarms 每分鐘喚醒的是新的 SW，lastAt 歸零 → 每分鐘都到期。
+// 改為存在 storage.session（瀏覽器關閉前都在；SW 重新啟動沿用），P4 meta-refetch 帶 restored（這次的狀態是否從 storage 讀回）
+const META_POLL_KEY = 'metaPoll';
+let metaPollLoaded = null, metaPollRestored = false;
+function loadMetaPoll() {
+  if (!metaPollLoaded) {
+    metaPollLoaded = (async () => {
+      try {
+        const o = (await chrome.storage.session.get(META_POLL_KEY))[META_POLL_KEY];
+        if (o && typeof o === 'object') for (const [v, st] of Object.entries(o)) {
+          if (!metaPoll.has(v) && st && typeof st.lastAt === 'number') { metaPoll.set(v, { firstAt: typeof st.firstAt === 'number' ? st.firstAt : st.lastAt, lastAt: st.lastAt }); metaPollRestored = true; }
+        }
+      } catch (_) { /* storage.session 不可用：只用記憶體 */ }
+    })();
+  }
+  return metaPollLoaded;
+}
+function saveMetaPoll() {
+  const o = {};
+  const cut = Date.now() - 6 * 3600e3; // 6 小時沒動的不留
+  for (const [v, st] of metaPoll) if (st.lastAt >= cut) o[v] = { firstAt: st.firstAt, lastAt: st.lastAt };
+  try { const p = chrome.storage.session.set({ [META_POLL_KEY]: o }); if (p && p.catch) p.catch(() => {}); } catch (_) { /* ignore */ }
+}
 async function maybeRefetchMeta(videoId, timesIn, source) {
   let times = timesIn;
   if (source !== 'live' && source !== 'popout') return null;
+  await loadMetaPoll();
   const now = Date.now();
   const due = metaPollDue(videoId, times, now);
   if (!due) return null;
   due.st.lastAt = now;
   metaPoll.set(videoId, due.st);
+  saveMetaPoll();
   let meta;
   try { meta = await fetchStreamMeta(videoId, times.scheduledStartAt); } catch (e) { console.info('[ytcas] 重新抓取場次資訊失敗', String(e && e.message)); return null; }
   // v52（T6.3，審查十一 33.8.2）每次重新抓取的結果（只有代碼與布林）：liveConfirmed 晚到時，看是 isLiveNow 遲遲不是 true 還是間隔太長
   if (diagOn('P4')) diagLog('P4', 'meta-refetch', { kind: due.kind, isLiveNow: meta.isLiveNow ?? null, hasStart: meta.startedAt != null,
-    startSrc: meta.startedAtSource || null, hasEnd: meta.endedAt != null, confirm: meta.liveConfirmedAt != null, cred: meta.credentialsUsed || 'omit' }, { env: 'bg', videoId });
+    startSrc: meta.startedAtSource || null, hasEnd: meta.endedAt != null, confirm: meta.liveConfirmedAt != null, cred: meta.credentialsUsed || 'omit', restored: metaPollRestored }, { env: 'bg', videoId });
   // v53（T6.3.1，審查十一 34.2.1 第 3 點）降落暫定的結束：重新抓取確認仍在直播（isLiveNow true、沒有 endDate）→ 撤銷、重算 phase
   // （v52 把進場卡也當成降落橫幅，被降落的直播會被提前判為結束）
   if (due.kind === 'raid-end' && meta.isLiveNow === true && meta.endedAt == null) {
@@ -1164,6 +1190,7 @@ async function maybeRefetchMeta(videoId, timesIn, source) {
   if (meta.endedAt != null && got.endedAt === meta.endedAt && times.endedAt !== meta.endedAt) {
     console.info('[ytcas] 已確認直播結束時間（watch 頁 meta）', { videoId, endedAt: new Date(meta.endedAt).toISOString() });
     metaPoll.delete(videoId);
+    saveMetaPoll();
   }
   return got;
 }
@@ -1642,4 +1669,4 @@ onWake();
 
 // 測試頁使用（Service Worker 中無副作用）
 self.YTCAS_BG = { handlers, capturePolicy, enqueueHandles, parseChannelHtml, parseWatchHtml, fetchStreamMeta, kickQueue,
-  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };
+  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, _simulateSwRestart: () => { metaPoll.clear(); metaPollLoaded = null; metaPollRestored = false; }, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };

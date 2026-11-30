@@ -1428,6 +1428,28 @@
     eq([b.aliasIds, b.tsSource, b.timestampAbs], [['CTMPAAAAAAAAAAAAAAAAfar-b1'], 'arrival', t0 + 10000], '正式 id 為主、時間取到達時間');
   });
 
+  test('T6.6（38.5 第 1 點）直播中的 meta 重抓每 5 分鐘：SW 重新啟動（記憶體清空）後沿用 storage.session 的上次時間，不會每分鐘重抓；P4 帶 restored', async () => {
+    await resetAll();
+    const now = Date.now();
+    await DB.saveMessages({ videoId: V, source: 'live', stream: { startedAt: now - 3600e3, startedAtSource: 'meta-actual', isLive: true }, messages: [] });
+    let n = 0;
+    const html = '<meta itemprop="startDate" content="' + new Date(now - 3600e3).toISOString() + '"><script>var x={"liveBroadcastDetails":{"isLiveNow":true}}</script>';
+    self.fetch = async (u) => { if (String(u).includes('/watch?v=')) n++; return new Response(html, { status: 200 }); };
+    try {
+      BG._simulateSwRestart();
+      const times = async () => DB.pickStreamTimes(await DB.getStream(V));
+      await BG.maybeRefetchMeta(V, await times(), 'live');
+      eq(n, 1, '第一次');
+      for (let k = 0; k < 3; k++) { BG._simulateSwRestart(); await BG.maybeRefetchMeta(V, await times(), 'live'); }
+      eq(n, 1, 'SW 重新啟動 3 次（alarms 每分鐘喚醒）：仍未到 5 分鐘，不重抓');
+      const saved = (await chrome.storage.session.get('metaPoll')).metaPoll;
+      assert(saved && saved[V] && typeof saved[V].lastAt === 'number', '存在 storage.session');
+      BG._metaPoll.get(V).lastAt -= 5 * MIN + 1000;
+      await BG.maybeRefetchMeta(V, await times(), 'live');
+      eq(n, 2, '5 分鐘後重抓');
+    } finally { self.fetch = self.__blockedFetch; BG._simulateSwRestart(); }
+  });
+
   test('T6.5（36 第 1 點）待機室保底與提早開播：預定時間在未來時寫成 pre（waitingFixed）→ 得知實際開播時間（meta-actual）→ 依時間重算回 live；開播前的那則維持 pre', async () => {
     await resetAll();
     U._resetTwins();
