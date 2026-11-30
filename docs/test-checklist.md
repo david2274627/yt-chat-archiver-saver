@@ -284,6 +284,12 @@
 | T6.5 實機【待機室→開播】等待開播期間，預定時間之後的訊息有「確認中」，確認開播後消失 | ⬜ | |
 | T6.5 實機【不限】`findStream('G1Ov')` 回傳完整 videoId 與兩個網址 | ⬜ | |
 | T6.5 實機【不限】`fixOwnDuplicates()` 預覽 `sameMinute`／`multiMinutes`／`sameMinuteLeft` | ⬜ | |
+| T6.6 自動 (38.2) | 置頂列投票原地展開（外層 40px、內層往上長）→ 讓出空間 → 收合恢復；P7 展開／收合各一筆（`test-chat-input.html`） | ✅ | 2026-11-30 |
+| T6.6 自動 (38.4) | 直播離線 → tail、提示、不取樣；恢復 → 重新取得錨點；倒轉照常；暫停不是離線；P4 `live-offline`（`test-viewer.html`） | ✅ | 2026-11-30 |
+| T6.6 自動 (38.5) | SW 重新啟動後 meta 重抓仍每 5 分鐘（`test-db.html`）；P1 `rev`／`pageLoadedAt`／`tempHidden`（`test-capture.html`） | ✅ | 2026-11-30 |
+| T6.6 實機【任何直播】投票卡點開（原地展開）時面板讓出空間；P7 `poll-structure` 的 `expand`／`collapse` | ⬜ | |
+| T6.6 實機【任何直播】主播斷線時面板顯示最新、提示「主播連線中斷」；恢復後回到正常（P4 `live-offline`、P10） | ⬜ | |
+| T6.6 實機【任何直播】P4 `meta-refetch` 直播中約每 5 分鐘一次（`restored`） | ⬜ | |
 
 ## UI 設計（SPEC 第 10 節）
 | 項目 | 狀態 | 備註 |

@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 規格版本 | **v55**（前版：v54；原始交接文件 v18 見 `docs/handover-v18.md`） |
+| 規格版本 | **v56**（前版：v55；原始交接文件 v18 見 `docs/handover-v18.md`） |
 | 目標套件版本 | **3.0.0**（全新重寫；前版 2.6.0 不沿用程式碼） |
 | 開發方式 | **本機 Claude Code**，於使用者電腦的 Chrome 實測 |
 | 目標環境 | Google Chrome 桌面版，Manifest V3 |
@@ -55,6 +55,7 @@
 - **v53 調整**（`docs/review-2026-11-17.md` 第 34 節，T6.3.1）：videoId 不一致期間每次定時檢查都判斷是否為新聊天室、30 秒看門狗與「聊天室切換中」、必要時重新載入聊天室 iframe（F-14）；降落橫幅與進場卡區分（`raidDir`），只有降落出去才是結束訊號，重新抓取確認仍在直播時撤銷暫定結束（F-14、F-19、10.4）；`fixOwnDuplicates` 的作者數、`streamCompare`／`fixRaidLeak` 改用降落出去的那則與新規則（F-14）；取消置頂的 `absent` 偵測（F-07）；投票卡露出的修正已備妥、未啟用（6.8）；T8 加頻道佇列合併寫入（第 8 節）。
 - **v54 調整**（`docs/review-2026-11-17.md` 第 35 節，T6.4）：待機室寫入保底（直播來源的 `live` → `pre`）、重播負的影片時間＝`pre`、live／replay 合併以 live 時間判斷、`fixPhases` 涵蓋重播來源與待機室（F-14）；`swap` 合併只限暫時 id、舊 id 仍在新列表絕不合併，離開頁面期間改 id 的節點插回時當成原地改 id（正式 id 為主、暫時 id 為別名），`fixOwnDuplicates` 的 `twinFar` 分布與 `sameMinute`（F-14）；置頂列裡的投票橫幅在面板開啟時露出、算進底部互動區（6.8）。
 - **v55 調整**（`docs/review-2026-11-17.md` 第 36、37 節，T6.5）：投票的三種已知位置、在置頂列與 `#action-panel` 之間搬動時立即重新量測（6.8）；`sameMinute` 每分鐘一對一、P7 `in-place` 舊 id 修正（F-14）；`YTCAS_BG.findStream()`（F-14 維護）；等待開播期間的「確認中」（F-08、10.4）；第 8 節新增 **T7-a 後台場次管理**（從 T7 拆出，排在 T6.5 之後、T6-c 之前），T8 加壓力測試長批次的查明。
+- **v56 調整**（`docs/review-2026-11-17.md` 第 38 節，T6.6）：置頂列投票原地展開的量測與監看、P7 展開／收合紀錄（6.8）；直播離線時面板顯示最新（F-08）；直播中 meta 重抓時間存 `storage.session`（F-14）；P1 `pageLoadedAt`／`rev`／`tempHidden`（F-20）；第 8 節 T7 記跨電腦的備份考量、T8 記長批次在實際使用時的影響。
 
 ---
 
@@ -455,6 +456,7 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
   - （v54，T6.4，審查十一 35.3）
     - **列表被換掉（`swap`）只在舊的是暫時 id 時才合併**；新列表的直接子節點仍有舊 id → 兩則不同的訊息，絕不合併。實機（彈出視窗 F-12 從重點切到即時）7 次 `swap` 合併，兩筆都是正式 id（`ChwK|40`）＝洗版中同一人的兩則相同內容；同一則訊息在兩種模式的 id 相同（以同 id 重新出現＝`reborn`），所以 id 不同就是不同的訊息。
     - **離開頁面期間改 id**：YouTube 把暫時節點移出列表、在列表外改成正式 id 再插回時，MutationObserver 看不到屬性變化（實機：暫時 id 7～8 次全部「沒等到」、原地合併 0、頁面移除 0，紀錄停在暫時 id，之後重播會重複）。插回時 id 與擷取時不同 → 當成原地改 id：同作者同內容 → 合併成一筆，**正式 id 為主、暫時 id 記入 `aliasIds`**（F-14 別名），之後重播以 id 合併。P1 `own.tempAliased`（暫時 → 正式的原地合併次數）、`own.events.whileDetached`（插回時 id 已不同）。
+    - （v56，T6.6，審查十一 38.5 第 2 點）P1 加 `pageLoadedAt`（分頁載入時間）、`rev`（擷取端程式修訂號 `C.CAPTURE_REV`，沒有＝v55 以前的程式）、`own.tempHidden`（暫時節點出現時分頁在背景的次數），判讀「沒等到」偏多是背景分頁、舊程式，還是另一種改 id 的方式。
     - `fixOwnDuplicates` 預覽（34.3）：`twinFar`＝`{ s30to60, s60to90, over90, otherTsSource, sameMinute }`（時間差分布、最近那筆正式紀錄的 `tsSource`；`sameMinute`＝另一筆是顯示時間 `clock`、暫時節點的到達時間落在該筆顯示的同一分鐘內）。`sameMinute` 的配對只在 `{ dryRun: false, sameMinute: true }` 時合併（`sameMinuteMerged`）：看過預覽、多數是這種情況時才用。
     - （v55，T6.5，審查十一 37.3）實機 `sameMinute 55`。改為**每分鐘一對一**：同場次、同內容、同一分鐘的「沒配對的暫時節點紀錄」與「顯示時間的正式紀錄」依時間順序一一配對，數量不等時多出來的保留（同一分鐘真的送了兩則相同內容）。預覽加 `multiMinutes`（一分鐘內有多筆的分鐘數）、`sameMinuteLeft`（這些分鐘裡保留的筆數）。P7 `own-replace` 的 `in-place` 舊 id 改在改寫前記錄（v54 記成新 id `ChwK|40`）。
     - （v55，審查十一 36 第 3 點）已經停在暫時 id 的紀錄：看完那些場的 VOD 後再跑一次 `fixOwnDuplicates()` 預覽，`live/replay` 的配對會被抓到。
@@ -492,6 +494,7 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
     - 實機（2026-11-16）：`meta[itemprop="startDate"]` 在待機室是**預定時間**（整分），開播後**不重新整理不會更新**；重新取得頁面後為**實際開播時間**（有秒數）。`isLiveBroadcast` 在待機室也是 `true`，`ytd-watch-flexy` 屬性在開播前後沒有變化，兩者都不能當作開播訊號。
     - 判斷（`constants.js` 的 `deriveStartTimes`，擷取端與 background 共用）：有 `endDate` → 已結束（`startDate` 為實際）；`startDate` 未到 → 預定（`scheduledStartAt`）；已過且秒數不為 0、或與已知預定時間不同 → 實際開播（`meta-actual`）；否則 **`startPending`**：不寫入 `startedAt`，訊息標 `pre`、offset 留空。
     - **來源等級**（`START_SOURCE_RANK`）：`scheduled`（不得寫入 `startedAt`）< `signal` < `meta-actual` < `replay`；來源不明的既有值視同 `signal`。等級高者覆蓋低者（`streams.startedAtSource`），並觸發本節的事後重算：本套件直播收錄的推算 offset（`estimated`）**一併以新的零點重算**（v34 修正 T2 補充設計 #8「不改既有 offset」：startedAt 錯誤時推算值本身就是錯的）；遷移／匯入的 offset 只在為空時補上；重播精確值永不改寫。
+    - （v56，T6.6，審查十一 38.5 第 1 點）實機直播中約每 1 分鐘重抓（3 小時約 70 次）。原因是重抓時間只在 SW 記憶體：聊天不密集時 SW 休眠，`chrome.alarms` 每分鐘喚醒新的 SW、上次時間歸零。間隔（直播中 5 分鐘）不變，**重抓時間改存 `storage.session`**（6 小時沒動的不留），SW 重新啟動沿用；P4 `meta-refetch` 帶 `restored`。
     - **主要方式：background 重新抓取 watch 頁 meta**（沿用 `FETCH_STREAM_META`，`credentials: 'omit'`）：`startPending` 期間每 60 秒一次（上限 3 小時，超過則停止並維持 `startPending`）；直播中每 5 分鐘一次，等 `endDate`。不用計時器，搭在收錄中持續送來的 `SAVE_MESSAGES` 上檢查是否到期（SW 休眠不影響）。（v35，`docs/review-2026-11-16.md` 追加六 A-1）另以 **`chrome.alarms` 每 1 分鐘**檢查一次，只檢查目前有分頁開著的 `videoId`（watch 頁或彈出式聊天室），待機室與冷清時段沒有新訊息也能確認；3 小時上限改以預定開播時間起算（SW 重新啟動不會重新計算）。`SAVE_MESSAGES` 的回應帶回目前的開播／結束時間與來源，擷取端依等級採用。
     - **輔助方式：播放器狀態**：top frame 每 30 秒讀 `video.html5-main-video` 的長度，由無變有且頁面已載入 60 秒以上 → `liveSignalAt`（`signal`，誤差 ≤ 30 秒），只在 `startPending` 時採用，之後由 `meta-actual` 覆蓋。開播後不重新整理時長度是否會變為數值：待實機確認（「播放器長度出現（診斷）」）。
     - 既有錯誤資料以 `YTCAS_BG.recomputeStream(videoId, { startedAt })` 修正（預覽／執行兩段式）。
@@ -713,6 +716,11 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
   - **範圍外**：播放位置早於最早收錄的 live 訊息時，清單上方顯示「此時間點之前沒有收錄（最早 hh:mm:ss）」。
   - **容許誤差**（審查十一 15 節第 3 點）：訊息時間是到達時間（送出＋聊天延遲，F-02 v42），畫面還有直播延遲；以基準扣除後，藍框與畫面仍可能差 **±10 秒**左右，屬預期。實測時以連線狀態的「目標 → 訊息」與畫面內容記錄實際差距，超過 ±30 秒視為錯誤。
   - （v45，T5.4，審查十一 20.2）**牆上時間錨點（取代下面 v44 的錨點與記住的基準）**：實機在最新時 `seekEnd` 速度 0.00（停住），v44 以 `seekEnd` 換算的誤差隨倒轉量變大、微調補不了。改為：在最新（徽章「最新」）且播放中時，每秒取一個 `A = at − currentTime × 1000`（最多 `PANEL.WALL_ANCHOR_SAMPLES` = 60 個），`A` 取中位數；每次回到最新（從倒轉回來、或在最新時跳轉）重新量。倒轉時目標＝`A + currentTime × 1000 − 直播延遲 × 1000`，時間碼的影片時間＝`(timestampAbs − A) / 1000 + 直播延遲`；**完全不用 `seekEnd`**（DVR 範圍上限取 `seekEnd` 與目前播放位置較大者）。本頁沒量過 `A`（進入頁面時就不在最新）：不同步、清單不動、時間碼不可點，提示「請先點播放器的『直播』回到最新一次」；不沿用其他分頁或其他時間記下的值（`currentTime` 的起點每次載入可能不同）。連線狀態列出錨點樣本數與範圍；F-20 P10 記錄 `A` 是否穩定。
+  - （v56，T6.6，審查十一 38.4）**直播離線（主播斷線）**：播放器「現場直播目前為離線狀態」時 `currentTime` 停住、徽章不是最新，v55 以前判為倒轉、面板停在斷線那一刻。離線畫面的元件**待實機確認**（dom-notes 2.12），先只用時間判斷：直播中、播放器沒回報暫停、沒有 seek，`currentTime` 超過 `PANEL.OFFLINE_STALL_MS` = 8 秒不前進 → 離線：
+    - 模式 `tail`（自動捲到最新、沒有藍框與同步微調）、不取樣也不採用錨點，提示列顯示「主播連線中斷，顯示最新訊息」（既有的提示列，不遮蓋清單，10.1 原則 7）。
+    - 之後前進超過 `PANEL.OFFLINE_RESUME_SEC` = 1.5 秒 → 恢復：清掉錨點，依下面的規則重新取得（穩定 3 秒、5 秒內被跳走作廢）。
+    - 使用者暫停或跳轉不是離線，倒轉模式照舊。若實機離線時播放器回報暫停，這個判斷會失效，要改用離線畫面的元件。
+    - F-20 P4 `live-offline`：`{ offline: true }`／`{ offline: false, ms }`。
   - （v47，T5.6，審查十一 26.2）**錨點的有效條件與作廢**（`CORE.anchorStep`，取代上一條「在最新時每秒取樣即採用」）：
     1. 樣本只在「直播、播放中、徽章『最新』」**連續穩定 `PANEL.ANCHOR_STABLE_MS` = 3 秒、期間沒有任何 seek** 後才採用（這 3 秒的候選樣本一併採用，之後每秒加入）；任何 seek 都重新計時、丟掉候選。讀不到徽章（找不到／未顯示）時依延遲基準判斷「在最新」，但要穩定 `ANCHOR_URL_T_MS` = 10 秒。新的一段採用前沿用上一段的錨點。
     2. 採用後 `ANCHOR_GUARD_MS` = 5 秒內被 seek 到「非最新」→ **作廢**這批樣本，退回上一段的錨點；沒有上一段（本頁第一次）→ 錨點清空，重新顯示「請先點播放器的『直播』…」（即使先前按過 ✕）。實機圖6：網址 `&t=600s` 載入時播放器先短暫在最新、之後才跳到 t= 的位置，v46 在那幾秒取了樣本，把倒轉位置當成最新。
@@ -921,6 +929,10 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
     - `chat.pollBanner` 改為 `yt-live-chat-banner-renderer:has(yt-live-chat-banner-poll-renderer, yt-live-chat-poll-renderer)`。
     - 實機 14:21:47 的量測沒有 `#action-panel`：那時它已回到 0／0、屬性也拿掉，量測沒有算錯（202px 只存在約 1 秒，當時面板關著）。
     - 投票在置頂列與 `#action-panel` 之間搬動：MutationObserver 監看 `chat.pollHosts`（`#action-panel`、置頂列）的子節點與 renderer 的 `has-action-panel-renderer`，變化時重新綁定 ResizeObserver 並立即重新量測（不等 500ms 輪詢）。
+  - （v56，T6.6，審查十一 38.1、38.2）**點開後面板沒讓出空間**：無痕視窗可以點開並維持展開；本套件環境點開時沒有出現 `has-action-panel-renderer`，推測投票在置頂列裡**原地展開**（待實機確認，dom-notes 2.11）。
+    - 量測：置頂列裡的投票（`chat.pollInBanner`）取元素本身與其可見子孫（6 層、80 個）的**聯集**，以最上方的頂端為準，含往上長、超出外層 `banner-renderer`（收合時 40px、`overflow: hidden`）的部分。
+    - ResizeObserver 也監看投票元素與 `#collapse-container`（`chat.pollCollapse`）；MutationObserver 監看投票元素的屬性與 class（含子孫）。
+    - F-20 P7 `poll-structure`：`expand`／`collapse`／`move` 另有 10 筆額度（v55 的 20 筆常在載入時被 `found` 用完），記外層、內層、`#collapse-container` 的高度與頂端、投票元素的屬性名稱與 class 數；不記值與文字。diag-report 另列一表。
 - **表符選單（30.1）**：實機選單出現在底部，輸入列（打字的那一列與表符按鈕）不見了，看不到選了什麼、也無法再按表符按鈕關閉。推測選單長在輸入列**下方**、輸入列被往上推，v49 的 `popup` 只取 `popupTop − 8`，輸入列落在裁切範圍外。
   - 規則：`popup` 的裁切頂端＝`min(popupTop, iframe 高度 − bottomZoneHeight) − PANEL.POPUP_GAP_PX`。`bottomZoneHeight` 本來就取底部互動區所有白名單元素的最上方，所以等於「彈窗與底部互動區所有元素的最上方 − 8」。選單在輸入列上方或下方都完整露出輸入列。
   - 上下關係待實機確認（dom-notes 2.5c）：P7 `zone-structure` 在表符選單開關時記錄選單、輸入列 `#top`、`#input-panel`、`#panel-pages` 的頂端與高度。（v51：**已驗證**，選單在 `#input-panel` 內、輸入列之下，`#input-panel` 56 → 252px。）
@@ -972,9 +984,9 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
 | T6 ⏸ | F-10 完整實作：輸入區/彈窗偵測、`CHAT_INPUT_STATE`、clip 狀態機、面板底部 padding、關閉還原（第 6 節） | commit | 使用者依 6.5 AC 1～7 實測 |
 | T7-a ⏸ | （v55，審查十一 37.7，使用者 2026-11-26 決定：從 T7 拆出，排在 T6.5 之後、T6-c 之前）**後台場次管理**（資料層 T2 已有：`DELETE_STREAM`／`DELETE_STREAMS`、`EXPORT_STREAM`、`IMPORT_DATA`、`GET_STORAGE_USAGE`；缺的是 UI）：(1) **場次清單**取代長下拉選單（可捲動，側欄或展開面板），每項顯示標題、開播日期與時:分、狀態（直播中／已結束／待機室）、則數、約略大小、videoId 前 4 碼；搜尋標題／頻道／videoId（含前 4 碼，37.4）；排序日期（預設新到舊）／則數／大小（F-16）；最近常用 5 筆置頂（26.5）；同頻道同標題、時間相近的分組「同一場（斷線重接 N 段）」（32.4，只分組不合併資料）。(2) 每項：開啟、在 YouTube 開啟（watch 頁新分頁）、複製 videoId、匯出 JSON、刪除。(3) 批次：勾選多場匯出（合併一檔）／刪除；全部匯出；「0 則的場次」快速篩選。(4) 刪除的安全措施：二次確認（場次數、訊息總數、前幾個標題），對話框內「先匯出再刪除」（不強制），明寫無法復原；刪除後清單、面板、其他後台分頁即時更新；收錄中的場次（有分頁開著）另外警告。(5) 匯入 JSON（v3 `formatVersion` 1／2、v2.6.0）：先預覽場次數、訊息數、新增／合併筆數；重複匯入不重複。(6) 匯出檔名 `ytcas-{yyyy}{MM}{dd}-{videoId 前 4 碼或 all}-{N}場.json`，用 `downloads` 下載，沿用診斷頁的實際檔名與後備下載作法（20.6／24.5）。(7) 說明 0 則場次為何存在、`unknown_stream` 的來源，必要時提供清理建議（不自動刪除）。樣式依第 10 節與 tokens；後台是獨立分頁，確認對話框可以是 modal | commit；`tools/tests/` | 刪 1 場、批次刪 3 場後 DB 與清單一致；匯出 → 刪除 → 匯入後筆數與內容一致；同一檔案匯入兩次不重複；0 則篩選正確；videoId 前 4 碼搜尋得到 |
 | T6-c ⏸ | （v28）F-19 彈出視窗面板 PoC：面板覆蓋在 `#item-list` 範圍、底部互動區不覆蓋 | `docs/` PoC 紀錄 | 使用者實測可打字、面板可捲動點擊 |
-| T7 | popup、後台獨立檢視器、匯出離線 HTML / JSON（含 `formatVersion`）、刪除；F-11 JSON 匯入 UI（v2.6.0 / v3 格式、預覽、去重）與「刪除舊版資料」按鈕；（v27）主題設定 UI（後台設定區、popup 底部）、場次清單收錄次數與覆蓋範圍、「清空此場次後重新收錄」、「重新分類系統訊息」；（v28）F-15 popup 開關與後台暫停清單、F-16 用量／排序／批次刪除／提醒、**F-17 自動備份（模式 A、排程、重試、通知）與 manifest 新權限**、F-18 版本匯出選項、`.json.gz` 匯入、popup 收錄狀態（10.4）。（v55，審查十一 37.4、37.7）場次清單、videoId 搜尋（含前 4 碼）、「在 YouTube 開啟」「複製 videoId」、刪除與 JSON 匯出入 UI **移到 T7-a**；其餘（HTML 離線匯出、F-17 自動備份、popup、設定頁、F-15 等）維持在 T7 | commit | 匯出 HTML 離線開啟可搜尋；同一 JSON 匯入兩次無重複；F-16、F-17 AC |
+| T7 | popup、後台獨立檢視器、匯出離線 HTML / JSON（含 `formatVersion`）、刪除；F-11 JSON 匯入 UI（v2.6.0 / v3 格式、預覽、去重）與「刪除舊版資料」按鈕；（v27）主題設定 UI（後台設定區、popup 底部）、場次清單收錄次數與覆蓋範圍、「清空此場次後重新收錄」、「重新分類系統訊息」；（v28）F-15 popup 開關與後台暫停清單、F-16 用量／排序／批次刪除／提醒、**F-17 自動備份（模式 A、排程、重試、通知）與 manifest 新權限**、F-18 版本匯出選項、`.json.gz` 匯入、popup 收錄狀態（10.4）。（v55，審查十一 37.4、37.7）場次清單、videoId 搜尋（含前 4 碼）、「在 YouTube 開啟」「複製 videoId」、刪除與 JSON 匯出入 UI **移到 T7-a**；其餘（HTML 離線匯出、F-17 自動備份、popup、設定頁、F-15 等）維持在 T7。（v56，審查十一 38.6）**使用者會在兩台電腦使用**，各自有本機資料庫（不同電腦的 Chrome 設定檔，IndexedDB 不互通）；T7-a 的 JSON 匯出／匯入就是兩台之間搬資料的方式。F-17 自動備份要考慮跨電腦，例如檔名帶裝置代號，**待使用者決定** | commit | 匯出 HTML 離線開啟可搜尋；同一 JSON 匯入兩次無重複；F-16、F-17 AC |
 | T7-b | （v28）F-17 備份位置模式 B（自選資料夾）PoC | `docs/` PoC 紀錄 | 依結果決定是否正式提供 |
-| T8 ⏸ | 邊界情況與回歸：`$` 三種流程、劇院模式、縮放、深淺色切換、F-01～F-10 全部（含 6.5 AC 9），更新 `docs/test-checklist.md`。（v50，審查十一 29 第 3 點）記憶體對照另確認：T6 起原生訊息列表以 `visibility: hidden` 隱藏後，chatframe 的 DOM 節點與 heap 沒有增加、修剪維持 45 則上限。（v53，審查十一 34 第 5 點）**頻道名稱解析佇列改為合併寫入 `storage.session`**（最多每 1～2 秒寫一次，SW 休眠前補寫；v52 每次排入或處理一個 handle 都序列化整份佇列，大型直播一次排入數百個 handle 時重複寫入很多次；T6.3 已先拿掉 `addedAt` 讓每筆變小），並以壓力測試確認直播 30 分鐘 P95。（v55，審查十一 36 第 4 點）**壓力測試的偶發長批次要查明**：T6.4、T6.5 各跑一次都出現，位置幾乎相同（重播約第 560 批 6.0～6.3 秒、連續寫入約第 1835～1899 批 7.0～7.5 秒，後一批約 0.8～1 秒），整段期間頁面 `visibilityState` 都是 `visible`，不是頁面可見性的節流（T6.2 的離群值是另一種）。推測是資料庫長大到約 7 萬、14 萬筆時 IndexedDB 底層的整理；以只做 IndexedDB 寫入（不經本套件邏輯）的對照實驗確認，不是的話再找本套件的原因。直播 30 分鐘 P95 不受影響 | commit | 使用者確認測試清單全數通過 |
+| T8 ⏸ | 邊界情況與回歸：`$` 三種流程、劇院模式、縮放、深淺色切換、F-01～F-10 全部（含 6.5 AC 9），更新 `docs/test-checklist.md`。（v50，審查十一 29 第 3 點）記憶體對照另確認：T6 起原生訊息列表以 `visibility: hidden` 隱藏後，chatframe 的 DOM 節點與 heap 沒有增加、修剪維持 45 則上限。（v53，審查十一 34 第 5 點）**頻道名稱解析佇列改為合併寫入 `storage.session`**（最多每 1～2 秒寫一次，SW 休眠前補寫；v52 每次排入或處理一個 handle 都序列化整份佇列，大型直播一次排入數百個 handle 時重複寫入很多次；T6.3 已先拿掉 `addedAt` 讓每筆變小），並以壓力測試確認直播 30 分鐘 P95。（v55，審查十一 36 第 4 點）**壓力測試的偶發長批次要查明**：T6.4、T6.5 各跑一次都出現，位置幾乎相同（重播約第 560 批 6.0～6.3 秒、連續寫入約第 1835～1899 批 7.0～7.5 秒，後一批約 0.8～1 秒），整段期間頁面 `visibilityState` 都是 `visible`，不是頁面可見性的節流（T6.2 的離群值是另一種）。推測是資料庫長大到約 7 萬、14 萬筆時 IndexedDB 底層的整理；以只做 IndexedDB 寫入（不經本套件邏輯）的對照實驗確認，不是的話再找本套件的原因。直播 30 分鐘 P95 不受影響。（v56，審查十一 38 第 2 點）同一個對照實驗一併評估**實際使用時**是否會遇到：使用者的資料庫已有好幾場數千到上萬則的場次，總筆數可能接近 7 萬、14 萬；若真的有週期性的 6～7 秒寫入停頓，收錄不會遺失（佇列持久化），但面板更新會延遲。也確認遇到時 P1 的批次耗時能不能看出來，看不出來就補欄位 | commit | 使用者確認測試清單全數通過 |
 | T8.5 | （v28）`docs/USER-GUIDE.md`（繁體中文）：安裝／更新／**不可移除**、各功能操作、劇院模式限制、F-12 會切換原生聊天室、彈出視窗、備份與還原 | commit | 使用者閱讀確認 |
 | T9 | 發版 3.0.0：移除 `src/poc/` 與 manifest 中 PoC 的 content script、`web_accessible_resources` 的 `poc-panel.html`；更新 `manifest.json`、`VERSION`、`CHANGELOG.md` | `release: v3.0.0` | 見 `CLAUDE.md` 版本規則 |
 

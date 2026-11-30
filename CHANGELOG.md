@@ -254,6 +254,21 @@
   - 等待開播期間的「確認中」（37.2、37.6，commit `8d2c1ad`）。
   - SPEC v55（含 T7-a 排程與 T8 長批次）、CHANGELOG、測試清單、報告（本段落所在的 commit）。
 
+- v56／T6.6（`docs/review-2026-11-17.md` 第 38～38.7 節；報告為 `docs/reports/2026-11-22-t6-f10.md` 的「T6.6」一節）：
+  - 審查十一第 38～38.7 節與三份診斷摘要（commit `7d3b794`）。
+  - 置頂列投票原地展開時面板讓出空間、P7 展開／收合紀錄（38.1、38.2，commit `9587ac1`）。
+  - 主播斷線時面板顯示最新（38.4，commit `6f82e50`）。
+  - 直播中的 meta 重抓回到每 5 分鐘（38.5 第 1 點，commit `b62e177`）。
+  - P1 分頁載入時間、擷取端修訂號、背景時的暫時 id（38.5 第 2 點，commit `2ad7616`）。
+  - SPEC v56、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v56（2026-11-30，T6.6）
+- 6.8：置頂列投票原地展開（`chat.pollInBanner`、`chat.pollCollapse`、聯集量測）、P7 `expand`／`collapse`。
+- F-08：直播離線（`PANEL.OFFLINE_STALL_MS`、`OFFLINE_RESUME_SEC`、P4 `live-offline`）。
+- F-14：meta 重抓時間存 `storage.session`（P4 `restored`）。
+- F-20：P1 `pageLoadedAt`、`rev`（`C.CAPTURE_REV`）、`own.tempHidden`。
+- 第 8 節：T7 記跨電腦的備份考量；T8 記長批次在實際使用時的影響。
+
 ### 規格 v55（2026-11-26，T6.5）
 - 6.8：投票三種位置、`chat.pollBanner` 擴充、`chat.pollHosts` 監看搬動。
 - F-14：`sameMinute` 每分鐘一對一（`multiMinutes`、`sameMinuteLeft`）、P7 `in-place` 舊 id；`findStream()`。
