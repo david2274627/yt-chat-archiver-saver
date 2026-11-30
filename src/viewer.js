@@ -966,6 +966,7 @@
     // 依播放器時間與場次決定模式：待機室一律 tail（不論播放器回報 live 與否）；VOD → sync；直播在最新或不在直播中 → tail
     function wantMode() {
       if (!S.clock || waiting()) return 'tail';
+      if (S.offline) return 'tail'; // v56（38.4）主播斷線：沒有影片可對照，顯示最新
       if (!S.clock.live) return 'sync';
       return !onAir() || CORE.atLiveEdge(S.clock, C.PANEL.LIVE_EDGE_SEC, S.baseline, S.wallA, C.PANEL.ANCHOR_EDGE_SEC) ? 'tail' : 'sync';
     }
@@ -1086,6 +1087,30 @@
       setHint(hint, 'range');
       if (!S.syncPaused && S.entries.length) S.vl.reveal(Math.max(0, i), smooth);
     }
+    // v56（T6.6，審查十一 38.4）直播離線（主播斷線）：播放器的 currentTime 停住、徽章不是最新 → v55 以前被判為倒轉，
+    // 面板停在斷線那一刻。只用時間判斷（離線畫面的元件待實機確認）：直播中、播放器沒回報暫停、沒有 seek，
+    // currentTime 超過 OFFLINE_STALL_MS 不前進 → 離線；之後前進超過 OFFLINE_RESUME_SEC → 恢復、清掉錨點重新取得。
+    // 使用者暫停或跳轉 → 不是離線（倒轉模式照舊）
+    function trackOffline(seeked) {
+      const P = C.PANEL, c = S.clock;
+      if (!c.live || !onAir()) { S.stall = null; if (S.offline) setOffline(false); return; }
+      if (!S.stall || seeked || c.paused) {
+        S.stall = { t: c.currentTime, since: c.at };
+        if (S.offline && (seeked || c.paused)) setOffline(false);
+        return;
+      }
+      if (c.currentTime - S.stall.t > P.OFFLINE_RESUME_SEC) {
+        S.stall = { t: c.currentTime, since: c.at };
+        if (S.offline) setOffline(false);
+      } else if (!S.offline && c.at - S.stall.since >= P.OFFLINE_STALL_MS) setOffline(true);
+    }
+    function setOffline(on) {
+      S.offline = on;
+      const ms = on ? 0 : Math.max(0, Date.now() - (S.offlineAt || Date.now()));
+      if (on) { S.offlineAt = Date.now(); S.syncPaused = false; }
+      else { S.anchor = null; S.wallA = null; S.wallSamples = []; S.offlineAt = null; } // 恢復：依現有規則重新取得錨點
+      if (probeOn('P4')) diagSend({ ts: Date.now(), probe: 'P4', kind: 'live-offline', ctx: { env: 'panel', videoId: S.videoId }, data: on ? { offline: true } : { offline: false, ms } });
+    }
     function onClock(c) {
       if (!c || typeof c.currentTime !== 'number' || !Number.isFinite(c.currentTime)) return;
       const first = !S.clock;
@@ -1106,6 +1131,7 @@
         if (Math.abs(S.clock.currentTime - expect) > C.PANEL.SEEK_JUMP_SEC) { seeked = true; S.diag.jumps++; }
       }
       if (seeked) S.syncPaused = false;
+      trackOffline(seeked);
       // v43（16.1 (F)）在最新時本來就有的延遲（基準）
       if (S.clock.live) S.baseline = CORE.nextBaseline(S.baseline, S.clock, C.PANEL.LIVE_EDGE_SEC, C.PANEL.BASELINE_DRIFT);
       else S.baseline = null;
@@ -1121,7 +1147,9 @@
       // 已知是待機室時不量（還沒開播，沒有意義）；場次還在載入時照常量（模式維持 tail，載入後若是直播即可使用）
       // v47（T5.6，審查十一 26.2）有效條件與作廢規則見 CORE.anchorStep：徽章「最新」且播放中穩定 3 秒、期間沒有 seek；
       // 採用後 5 秒內被 seek 到非最新就作廢並重新提示；網址帶 t= 時等使用者點過「直播」或穩定 10 秒
-      if (S.clock.live && !(S.stream && waiting())) {
+      // v56（38.4）離線期間不取樣、不採用錨點（恢復時 trackOffline 已清掉錨點，依現有規則重新取得）
+      if (S.offline) { /* 錨點凍結 */ }
+      else if (S.clock.live && !(S.stream && waiting())) {
         if (!S.anchor || liveChanged) S.anchor = CORE.anchorInit(c.urlT === true);
         // v50（T6.1，審查十一 30.4）面板 iframe 重建（版面切換）：沿用 top 記住的本頁錨點（同一部影片、同一個播放器），
         // 不必重新等「最新且穩定」；之後在最新時照常重新取樣
@@ -1145,6 +1173,8 @@
       // v50（30.4）模式在錨點更新之後決定（wantMode 依錨點判斷是否在最新：沿用 top 的錨點、作廢都在同一次生效）
       const mode = wantMode();
       if (setMode(mode)) { /* 已切換 */ } else if (seeked && mode === 'sync') setResume(false);
+      if (S.offline) setHint('主播連線中斷，顯示最新訊息', 'offline');
+      else if (S.hintKind === 'offline') setHint('');
       else if (seeked && mode === 'tail' && S.clock.live) S.vl.toBottom(); // 跳回最新：回到跟隨到底
       // seekEnd 前進速度（連線狀態參考用；同步不使用 seekEnd）
       if (S.clock.live) {

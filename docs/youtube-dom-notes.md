@@ -192,6 +192,13 @@ yt-live-chat-renderer
 - 確認方式：開 F-20 P7，投票卡出現時與點開後各等幾秒，匯出。`poll-structure` 記錄祖先鏈（標籤、id、高度、visibility／overflow／max-height／clip-path、是否有本套件屬性）、`underHidden`、`inItems`。
 - v53（審查十一 34 第 3 點）修正已備妥、**未啟用**：`selectors.js` 的 `chat.pollCard` 留空。`poll-structure` 確認投票卡在列表範圍內（`underHidden: true`、`inItems: false`）後，把它的元件標籤填進 `chat.pollCard` 即可：面板開啟時列表照樣 `visibility: hidden`，投票卡 `visibility: visible`，並算進底部互動區。在 `#items` 內（推測 3）則不適用，要另外處理（擷取與修剪要跳過它）。
 
+### 2.12 直播離線（主播斷線）（**待實機確認**，審查十一 38.4）
+- 實機（2026-11-28 01:13，3 張截圖）：播放器顯示「現場直播目前為離線狀態」。面板停在斷線那一刻，出現同步微調與「↓ 回到播放位置」；收錄沒有中斷。恢復連線後回到最新。
+- **離線畫面的元件、`video` 的 `paused`／`readyState`、徽章狀態都還沒有記錄**，`selectors.js` 不放任何離線選擇器（不猜）。
+- v56（T6.6）只用播放器時間判斷：直播中、播放器沒回報暫停、沒有 seek，`currentTime` 超過 8 秒不前進 → 離線（`C.PANEL.OFFLINE_STALL_MS`）。
+  - 若實機離線時播放器回報 `paused: true`，這個判斷會把它當成使用者暫停 → 照舊顯示倒轉，就要改用離線畫面的元件。
+- 確認方式：下次斷線時面板開著、開 P4／P10，錄到恢復連線後一兩分鐘。P10 會記 `currentTime`、`paused`、徽章；P4 記 `live-offline`（開始／結束）。
+
 ### 2.10 降落（**部分已驗證**，審查十一 32.12、33.1）
 - **已驗證**（2026-11-23，32.12 圖 1、2）：降落橫幅是置頂列（`yt-live-chat-banner-manager`）內的 `yt-live-chat-banner-redirect-renderer`，文字如「千萬別錯過！和大家一起收看@…」；本套件收錄為「✨ 降落」卡。降落後主分頁被導向新直播，**彈出視窗不會**跟著導向（至少 `studio` 網域那次）。
 - **實機現象**（2026-11-24，33.1、33.6）：降落後新場次 `mb9I…` 被存成原場次 `LjiG…` 的標題，新場次裡混有原直播的訊息與降落橫幅，全部標成直播中。

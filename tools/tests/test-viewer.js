@@ -672,6 +672,56 @@
     } finally { window.open = realOpen; }
   });
 
+  test('T6.6（38.4）主播斷線：直播中 currentTime 停住（沒暫停、沒 seek）超過 8 秒 → 不判為倒轉、顯示最新與一行提示、不採用錨點；恢復後清掉錨點、依現有規則重新取得；使用者真的倒轉仍是倒轉模式；P4 live-offline', async () => {
+    await resetDb();
+    const VF = 'vidOFFLINE1';
+    const now = Date.now();
+    const msgs = [];
+    for (let i = 0; i < 200; i++) msgs.push(mk({ id: 'of' + i, videoId: VF, timestampAbs: now - (200 - i) * 5e3, videoOffsetSec: 50000 + i * 5 }));
+    await put({ videoId: VF, title: 'F', isLive: true, startedAt: now - 86400e3, lastMessageAt: now, messageCount: 200, versions: [], linkedVideos: [] }, msgs);
+    await DB.close();
+    const sent = [];
+    const realSend = chrome.runtime.sendMessage;
+    chrome.runtime.sendMessage = (m) => { sent.push(JSON.parse(JSON.stringify(m))); return Promise.resolve({ ok: true }); };
+    try {
+      await chrome.storage.local.set({ [self.YTCAS_CONST.DIAG.STATE_KEY]: { active: true, probes: ['P4'] } });
+      const c = V.mount(host, { embed: true, videoId: VF });
+      await c.ready; await frame();
+      let t = now, ct = 10000, seeks = 0;
+      const tick = (o, dt, adv) => { dt = dt == null ? 1000 : dt; t += dt; if (adv !== false && !(o && o.paused)) ct += dt / 1000;
+        c._onClock(Object.assign({ currentTime: ct, paused: false, duration: null, seekStart: 3000, seekEnd: 13486, live: true, at: t, seeks, liveHead: true, badge: 'class' }, o)); };
+      const behind = { liveHead: false, badge: 'behind' };
+      for (let k = 0; k < 8; k++) tick();
+      assert(c.state.wallA != null, '前提：錨點已採用');
+      // 斷線：時間停住、徽章不是最新（每 250ms 一次）
+      for (let k = 0; k < 40; k++) tick(behind, 250, false);
+      await frame();
+      eq([c.state.offline, c.state.mode, c.state.currentId], [true, 'tail', null], '離線 → 視為最新、沒有藍框');
+      assert(!c.els.syncHint.hidden && /主播連線中斷，顯示最新訊息/.test(c.els.syncHint.textContent), '一行提示：' + c.els.syncHint.textContent);
+      assert(c.els.latBox.hidden, '不顯示同步微調');
+      const wa = c.state.wallA;
+      for (let k = 0; k < 8; k++) tick(behind, 250, false);
+      eq(c.state.wallA, wa, '離線期間不取樣');
+      // 恢復：時間又前進
+      for (let k = 0; k < 3; k++) tick();
+      eq([c.state.offline, c.state.wallA, c.state.mode], [false, null, 'tail'], '恢復 → 清掉錨點');
+      assert(c.els.syncHint.hidden || !/主播連線中斷/.test(c.els.syncHint.textContent), '提示消失');
+      for (let k = 0; k < 6; k++) tick();
+      assert(c.state.wallA != null, '穩定 3 秒後重新取得錨點');
+      for (let k = 0; k < 6; k++) tick();
+      // 使用者真的倒轉（時間照走）→ 倒轉模式
+      seeks++; ct -= 120; tick(behind, 0);
+      for (let k = 0; k < 20; k++) tick(behind);
+      eq([c.state.offline, c.state.mode], [false, 'sync'], '倒轉中照常前進：不是離線');
+      // 使用者暫停（時間停住但回報暫停）→ 不是離線
+      for (let k = 0; k < 40; k++) tick(Object.assign({ paused: true }, behind), 250);
+      eq(c.state.offline, false, '暫停不是離線');
+      const off = sent.filter((m) => m.type === 'DIAG_LOG').flatMap((m) => m.records).filter((r) => r.kind === 'live-offline');
+      eq(off.map((r) => r.data.offline), [true, false], 'P4 開始／結束');
+      assert(off.every((r) => Object.values(r.data).every((v) => typeof v === 'boolean' || typeof v === 'number')), '只有布林與時間');
+    } finally { chrome.runtime.sendMessage = realSend; await chrome.storage.local.remove(self.YTCAS_CONST.DIAG.STATE_KEY); }
+  });
+
   // ================================================================ T5.4（審查十一 20.2）直播牆上時間錨點
   test('T5.4 直播牆上時間錨點（20.2）：seekEnd 停住時倒轉 1／2／3 分鐘都對齊；「藍框提早／延後」、+ 往較新、依頻道記住；本頁沒量過錨點 → 提示先回到最新；P10', async () => {
     await resetDb();

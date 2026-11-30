@@ -188,6 +188,11 @@
       // 採用後這段時間內被 seek 到「非最新」→ 作廢（載入初期短暫在最新、之後跳到 t= 的位置）；
       // 網址帶 t=（或讀不到徽章）時，第一個錨點要等使用者點過「直播」或穩定 URL_T 毫秒
       ANCHOR_STABLE_MS: 3000,
+      // v56（T6.6，審查十一 38.4）直播離線（主播斷線）：直播中 currentTime 超過 OFFLINE_STALL_MS 不前進、播放器沒回報暫停、
+      // 期間沒有 seek → 視為離線（面板顯示最新）；之後前進超過 OFFLINE_RESUME_SEC → 恢復、重新取得錨點。
+      // 播放器離線畫面的元件**待實機確認**（dom-notes 2.12），確認前只用時間判斷
+      OFFLINE_STALL_MS: 8000,
+      OFFLINE_RESUME_SEC: 1.5,
       ANCHOR_GUARD_MS: 5000,
       ANCHOR_URL_T_MS: 10000,
       // v45（審查十一 20.3）面板頭像快取上限（同場次同作者的後備；LRU）
