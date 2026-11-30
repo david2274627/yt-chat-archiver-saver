@@ -88,7 +88,9 @@
     eq($('fileFormat').value, C.DIAG_FILE_FORMAT_DEFAULT);
   });
 
-  test('T5.4 backend.html 與 viewer.html 一致（審查十一第 19 節第 1 點）：載入的 script／css 清單與順序完全相同，只允許 title 與註解不同', async () => {
+  // v57（T7-a，審查十一 37.7）backend.html 多了側欄場次清單：只允許多 styles/backend.css、sessions.js 與版面（body.bk、#sessions、data-sessions），
+  // 其餘 script／css 的清單與順序仍與 viewer.html 相同（第 19 節第 1 點：兩頁的檢視器不可分岔）
+  test('T5.4／T7-a backend.html 與 viewer.html 一致：script／css 只多 backend.css、sessions.js，其餘清單與順序相同', async () => {
     const get = async (p) => (await self.__sameOriginFetch(new URL(p, location.href).href, { cache: 'no-store' })).text();
     const [a, b] = await Promise.all([get('../../src/viewer.html'), get('../../src/backend.html')]);
     const assets = (html) => {
@@ -98,9 +100,10 @@
     };
     const la = assets(a), lb = assets(b);
     assert(la.length >= 5, '清單 ' + la.join(' '));
-    eq(lb, la, 'script／css 清單');
-    const strip = (html) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<title>[\s\S]*?<\/title>/i, '').replace(/\s+/g, ' ').trim();
-    eq(strip(b), strip(a), '除了 title 與註解，其餘完全相同');
+    const EXTRA = ['link:styles/backend.css', 'script:sessions.js'];
+    eq(lb.filter((x) => !EXTRA.includes(x)), la, 'script／css 清單（扣掉後台專用的兩個）');
+    eq(EXTRA.map((x) => lb.includes(x)), [true, true], '後台載入側欄場次清單');
+    assert(lb.indexOf('script:sessions.js') > lb.indexOf('script:viewer.js'), 'sessions.js 在 viewer.js 之後');
   });
 
   // ---------------------------------------------------------------- 畫面整合

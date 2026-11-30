@@ -109,6 +109,10 @@
       GET_CAPTURE_POLICY: 'GET_CAPTURE_POLICY',
       GET_STORAGE_USAGE: 'GET_STORAGE_USAGE',
       DELETE_STREAMS: 'DELETE_STREAMS',
+      // v57（T7-a，審查十一 37.7）場次清單變動（刪除、匯入）的推播 { deleted?: videoId[], imported?: videoId[] }；
+      // 目前有分頁開著的場次（收錄中警告）
+      STREAMS_CHANGED: 'STREAMS_CHANGED',
+      OPEN_STREAMS: 'OPEN_STREAMS',
       LIST_CAPTURE_SESSIONS: 'LIST_CAPTURE_SESSIONS',
       MIGRATE_LEGACY: 'MIGRATE_LEGACY',
       IMPORT_DATA: 'IMPORT_DATA',

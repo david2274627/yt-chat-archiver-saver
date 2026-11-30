@@ -273,8 +273,9 @@
     panel.appendChild(note);
 
     // 後台獨立分頁：場次選擇（T7 改為側欄場次清單）
+    // v57（T7-a）backend.html 用側欄場次清單（src/sessions.js，opts.noPick）→ 不建下拉選單
     let pick = null;
-    if (!embed) {
+    if (!embed && !opts.noPick) {
       const bar = el('div', 'actions');
       pick = el('select', 'sess-pick');
       pick.setAttribute('aria-label', '選擇場次');
@@ -1350,6 +1351,7 @@
         // T5.1：時間軸同步中（播放器時間比資料先到）不覆寫「↓ 回到播放位置」
         if (S.mode !== 'sync') resume.textContent = embed || liveNow ? '↓ 恢復自動捲動' : '↓ 跳到最新';
         apply({ reset: true, toBottom: embed || liveNow, toTop: !(embed || liveNow) });
+        if (typeof opts.onLoaded === 'function') try { opts.onLoaded(S.videoId, msgs.length); } catch (_) { /* ignore */ } // v57（T7-a）側欄標示目前場次
         // v46（第 23 節）播放器時間比資料先到時，模式是在場次未知時決定的：載入後依場次重新決定（待機室的播放器可能之後不再回報）
         if (S.clock) setMode(wantMode());
         setCurrentCount();
@@ -1487,6 +1489,14 @@
     S.visTimer = setInterval(sendVisibleNames, 3000);
     function onRuntime(msg) {
       if (!msg || typeof msg !== 'object') return;
+      // v57（T7-a，37.7 第 4 點）場次被刪除（或匯入）：目前這場受影響 → 重新載入（刪除後顯示「沒有資料」）；後台選單重讀
+      if (msg.type === RT.STREAMS_CHANGED) {
+        const ids = [].concat(msg.deleted || [], msg.imported || []);
+        const cur = S.link ? S.link.orig : S.videoId;
+        if (pick) { lastListRefresh = 0; refreshStreamCounts(); }
+        if (cur && ids.includes(cur)) load(S.videoId);
+        return;
+      }
       if (msg.type === RT.NEW_MESSAGES && Array.isArray(msg.messages)) {
         S.diag.pushRecv++;
         if (msg.videoId !== (S.link ? S.link.orig : S.videoId)) { S.diag.pushOther++; return; }
@@ -1671,7 +1681,9 @@
     const app = document.getElementById('app');
     if (app && app.hasAttribute('data-autostart')) {
       const q = new URLSearchParams(location.search);
-      root.YTCAS_VIEWER.current = mount(app, { embed: q.get('embed') === '1', videoId: q.get('v') || '' });
+      // v57（T7-a）backend.html：側欄場次清單（data-sessions）由 src/sessions.js 掛上，檢視器不建下拉選單
+      root.YTCAS_VIEWER.current = mount(app, { embed: q.get('embed') === '1', videoId: q.get('v') || '', noPick: app.hasAttribute('data-sessions'),
+        onLoaded: (v, n) => { const s = root.YTCAS_SESSIONS && root.YTCAS_SESSIONS.current; if (s) s.setCurrent(v, n); } });
     }
   } catch (e) { console.warn('[ytcas] 檢視器啟動失敗', C.asciiOnly(e && e.message)); }
 })(typeof globalThis !== 'undefined' ? globalThis : self);

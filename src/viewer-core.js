@@ -272,6 +272,9 @@
     const sch = typeof stream.scheduledStartAt === 'number' ? stream.scheduledStartAt : null;
     const t = typeof now === 'number' ? now : Date.now();
     if (sch == null || !(stream.startPending || sch <= t)) return false;
+    // v57（T7-a，審查十一 38 第 1 點）預定時間過了 3 小時仍未開播（等待開播確認的重抓也在 3 小時後停止：取消或延期很久）
+    // → 不再顯示「確認中」，改回一般的開播前顯示
+    if (t - sch > C.META_POLL_PENDING_MAX_MS) return false;
     return typeof m.timestampAbs === 'number' && m.timestampAbs >= sch;
   }
   function sortForVod(list, ver, cal) {

@@ -2042,7 +2042,10 @@
     const db = await open();
     const t = db.transaction(['streams', 'messages', 'pinned_messages', 'capture_sessions']);
     let streams;
-    if (p.videoId) {
+    if (Array.isArray(p.videoIds)) { // v57（T7-a）勾選的多場
+      streams = [];
+      for (const v of p.videoIds) { const s = await req(t.objectStore('streams').get(v)); if (s) streams.push(s); }
+    } else if (p.videoId) {
       const s = await req(t.objectStore('streams').get(p.videoId));
       streams = s ? [s] : [];
     } else streams = await req(t.objectStore('streams').getAll());
@@ -2155,10 +2158,12 @@
   // 預覽：以 id／別名判斷重複（不做 fp）
   async function previewGroups(parsed) {
     const db = await open();
-    const t = db.transaction('messages');
+    const t = db.transaction(['messages', 'streams']);
     const store = t.objectStore('messages');
-    let messages = 0, duplicates = 0;
-    for (const [, grp] of parsed.groups) {
+    let messages = 0, duplicates = 0, newStreams = 0;
+    // v57（T7-a，37.7 第 5 點）預覽多列：新場次數、預計新增筆數（id／別名已存在的算合併；後備指紋的合併在執行時才知道，所以實際新增可能更少）
+    for (const [videoId, grp] of parsed.groups) {
+      if (!(await req(t.objectStore('streams').get(videoId)))) newStreams++;
       for (const m of grp.messages) {
         messages++;
         const keys = [m.id, ...(m.aliasIds || [])].filter(Boolean);
@@ -2167,7 +2172,7 @@
         if (hit) duplicates++;
       }
     }
-    return { format: parsed.format, streams: parsed.groups.size, messages, duplicates };
+    return { format: parsed.format, formatVersion: parsed.formatVersion ?? null, streams: parsed.groups.size, newStreams, messages, duplicates, newMessages: messages - duplicates };
   }
 
   async function importData(data, opts) {
@@ -2179,7 +2184,7 @@
   }
 
   async function applyGroups(groups, source) {
-    const res = { streams: groups.size, messages: 0, added: 0, merged: 0, unchanged: 0, fpMerged: 0, pinnedAdded: 0, sessionsAdded: 0 };
+    const res = { streams: groups.size, messages: 0, added: 0, merged: 0, unchanged: 0, fpMerged: 0, pinnedAdded: 0, sessionsAdded: 0, videoIds: Array.from(groups.keys()) };
     for (const [videoId, grp] of groups) {
       for (let i = 0; i < Math.max(1, grp.messages.length); i += C.LEGACY_BATCH) {
         const r = await saveMessages({ videoId, stream: grp.stream, messages: grp.messages.slice(i, i + C.LEGACY_BATCH), source, preserve: true });

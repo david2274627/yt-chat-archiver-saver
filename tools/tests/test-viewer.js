@@ -585,6 +585,23 @@
     }
   });
 
+  test('T7-a：後台用側欄場次清單時（noPick）不建下拉選單、載入後通知（onLoaded）；STREAMS_CHANGED 刪了目前這場 → 重新載入（清單變空）', async () => {
+    await resetDb();
+    const VD = 'vidDELETED1';
+    await put({ videoId: VD, title: 'D', isLive: false, startedAt: T0, endedAt: T0 + 60e3, lastMessageAt: T0 + 30e3, messageCount: 2, versions: [], linkedVideos: [] },
+      [mk({ id: 'dd1', videoId: VD, timestampAbs: T0 + 10e3, videoOffsetSec: 10 }), mk({ id: 'dd2', videoId: VD, timestampAbs: T0 + 20e3, videoOffsetSec: 20 })]);
+    await DB.close();
+    const loaded = [];
+    const c = V.mount(host, { embed: false, videoId: VD, noPick: true, onLoaded: (v, n) => loaded.push([v, n]) });
+    await c.ready; await frame();
+    eq([c.els.pick, loaded], [null, [[VD, 2]]]);
+    eq(c.state.items.length, 2);
+    await DB.deleteStreams([VD]);
+    c._onRuntime({ type: self.YTCAS_CONST.RT.STREAMS_CHANGED, deleted: [VD] });
+    await until(() => !c.state.loading && c.state.items.length === 0, 3000, '重新載入');
+    c._onRuntime({ type: self.YTCAS_CONST.RT.STREAMS_CHANGED, deleted: ['otherVid001'] }); // 別場：不動
+  });
+
   test('T6.5（37.2／37.6）等待開播期間、預定時間之後的 pre 訊息：時間碼旁淡色「確認中」（面板與後台）；預定時間前的不加；確認開播（startedAt）後消失；待機室（預定時間在未來）不加', async () => {
     const C2 = self.YTCAS_VIEWER_CORE;
     const now = Date.now(), sch = Math.floor((now - 5 * 60e3) / 60e3) * 60e3;
@@ -594,6 +611,10 @@
       C2.confirmingStart({ phase: 'pre', timestampAbs: sch + 1000 }, Object.assign({}, pend, { startedAt: sch + 30e3, startedAtSource: 'meta-actual', startPending: false }), now),
       C2.confirmingStart({ phase: 'pre', timestampAbs: now - 1000 }, { videoId: 'x', scheduledStartAt: now + 3600e3, scheduledFuture: true }, now)],
     [true, false, false, false, false], '規則');
+    // v57（38 第 1 點）預定時間過了 3 小時仍未開播 → 不再顯示
+    const old = Math.floor((now - 3 * 3600e3 - 60e3) / 60e3) * 60e3;
+    eq([C2.confirmingStart({ phase: 'pre', timestampAbs: old + 1000 }, { videoId: 'x', scheduledStartAt: old, startPending: true }, now),
+      C2.confirmingStart({ phase: 'pre', timestampAbs: now - 3600e3 }, { videoId: 'x', scheduledStartAt: now - 2 * 3600e3, startPending: true }, now)], [false, true], '3 小時上限');
     await resetDb();
     const VC = 'vidCONFIRM1';
     const msgs = [mk({ id: 'cf1', videoId: VC, phase: 'pre', videoOffsetSec: null, timestampAbs: sch - 60e3 }),

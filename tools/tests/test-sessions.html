@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<!-- 只連本機（tools/tests/README.md） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T7-a 後台場次管理測試</title>
+<link rel="stylesheet" href="../../src/styles/tokens.css">
+<link rel="stylesheet" href="../../src/styles/components.css">
+<link rel="stylesheet" href="../../src/styles/backend.css">
+<style>
+  body { font:14px/1.5 system-ui, "Microsoft JhengHei", sans-serif; margin:16px; display:block; }
+  #host { width: 340px; height: 560px; border: 1px solid #ccc; display: flex; flex-direction: column; }
+  .ok { color:#0a7552; } .ng { color:#c9362f; }
+</style>
+</head>
+<body>
+<h1>T7-a 後台場次管理測試</h1>
+<p>真實 IndexedDB（本頁 origin 的測試資料庫）＋ background 的處理函式；chrome.* 為假物件。網址 <code>/tools/tests/test-sessions.html</code>。</p>
+<p id="summary">執行中…</p>
+<ol id="list"></ol>
+<aside id="host"></aside>
+<script src="../../src/constants.js"></script>
+<script src="../../src/selectors.js"></script>
+<script src="../../src/db.js"></script>
+<script src="../../src/viewer-core.js"></script>
+<script src="mock-chrome.js"></script>
+<script src="../../src/background.js"></script>
+<script src="../../src/sessions.js"></script>
+<script src="test-sessions.js"></script>
+</body>
+</html>

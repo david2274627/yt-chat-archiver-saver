@@ -1002,7 +1002,7 @@ async function reclassifySystem(opts) {
 // ---------------------------------------------------------------- 訊息處理
 // 只有擴充功能頁面（viewer、popup）可以執行破壞性或管理操作；content script（https 頁面）不行
 const isExtensionPage = (sender) => !!sender && sender.id === chrome.runtime.id && !String(sender.url || '').startsWith('https://');
-const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
+const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.OPEN_STREAMS, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
   RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER]);
 
 // v44（T5.3 (J)）「在後台開啟此場次」失敗：SW console warnOnce（代碼只有 ASCII，不含網址與個人資料）
@@ -1446,12 +1446,22 @@ const handlers = {
   },
 
   async [RT.DELETE_STREAM](msg) {
-    return { deleted: await DB.deleteStreams([vid(msg)]) };
+    const ids = [vid(msg)];
+    const deleted = await DB.deleteStreams(ids);
+    broadcast({ type: RT.STREAMS_CHANGED, deleted: ids }); // v57（T7-a）清單、面板、其他後台分頁即時更新
+    return { deleted };
   },
 
   async [RT.DELETE_STREAMS](msg) {
     const ids = Array.isArray(msg.videoIds) ? msg.videoIds.map((v) => vid({ videoId: v })) : [];
-    return { deleted: await DB.deleteStreams(ids) };
+    const deleted = await DB.deleteStreams(ids);
+    if (ids.length) broadcast({ type: RT.STREAMS_CHANGED, deleted: ids });
+    return { deleted };
+  },
+
+  // v57（T7-a，37.7 第 4 點）目前有分頁開著的場次（watch 頁、彈出視窗）：刪除收錄中的場次時另外警告
+  async [RT.OPEN_STREAMS]() {
+    return { videoIds: Array.from(await openVideoIds()) };
   },
 
   async [RT.RESET_STREAM](msg) {
@@ -1469,11 +1479,15 @@ const handlers = {
   },
 
   async [RT.IMPORT_DATA](msg) {
-    return DB.importData(msg.data, { dryRun: !!msg.dryRun });
+    const r = await DB.importData(msg.data, { dryRun: !!msg.dryRun });
+    if (!msg.dryRun && r && Array.isArray(r.videoIds) && r.videoIds.length) broadcast({ type: RT.STREAMS_CHANGED, imported: r.videoIds }); // v57（T7-a）
+    return r;
   },
 
   async [RT.EXPORT_STREAM](msg) {
-    return { data: await DB.exportData({ videoId: msg.videoId ? vid(msg) : undefined }) };
+    // v57（T7-a）videoIds：勾選的多場合併成一個檔案
+    const ids = Array.isArray(msg.videoIds) ? msg.videoIds.map((v) => vid({ videoId: v })) : null;
+    return { data: await DB.exportData(ids ? { videoIds: ids } : { videoId: msg.videoId ? vid(msg) : undefined }) };
   },
 
   async [RT.SET_VERSION_LABEL](msg) {

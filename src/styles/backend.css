@@ -1,0 +1,48 @@
+/* v57（T7-a，審查十一 37.7）後台：側欄場次清單（src/sessions.js）＋檢視器。只用 tokens.css 的變數（SPEC 第 10 節） */
+body.bk { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; height: 100%; }
+body.bk #app { min-width: 0; height: 100%; }
+body.bk .panel.app:not(.embed) { max-width: none; margin: 0; box-shadow: none; }
+
+.side.sm { height: 100%; min-height: 0; overflow: hidden; }
+.sm-top { display: flex; align-items: center; gap: var(--ytcas-space-2); padding: var(--ytcas-space-3) var(--ytcas-space-3) 0; }
+.sm-ttl { font-weight: 700; font-size: var(--ytcas-fs-lg); }
+.sm-total { color: var(--ytcas-text-3); font-size: var(--ytcas-fs-sm); margin-right: auto; font-variant-numeric: tabular-nums; }
+.side.sm .sm-search { margin: var(--ytcas-space-3) var(--ytcas-space-3) var(--ytcas-space-2); height: 32px; }
+.sm-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ytcas-text); font: inherit; outline: none; }
+.sm-search:focus-within { border-color: var(--ytcas-accent); }
+.sm-tools { display: flex; align-items: center; gap: var(--ytcas-space-2); padding: 0 var(--ytcas-space-3) var(--ytcas-space-2); flex-wrap: wrap; }
+.btn.sm-op { padding: 2px 8px; font-size: var(--ytcas-fs-xs); }
+.btn.sm-zero[aria-pressed="true"] { background: var(--ytcas-accent-soft); border-color: var(--ytcas-accent); color: var(--ytcas-accent); font-weight: 700; }
+.sm-batch { display: flex; align-items: center; gap: var(--ytcas-space-2); flex-wrap: wrap; padding: var(--ytcas-space-2) var(--ytcas-space-3);
+  background: var(--ytcas-accent-soft); border-top: 1px solid var(--ytcas-border); }
+.sm-bcount { font-weight: 700; font-size: var(--ytcas-fs-sm); margin-right: auto; }
+.side.sm .sm-list { overflow-y: auto; }
+.sm-sec { padding: 6px var(--ytcas-space-3) 2px; font-size: var(--ytcas-fs-xs); font-weight: 700; color: var(--ytcas-text-2); border-top: 1px solid var(--ytcas-border); }
+.sm-group { padding: 6px var(--ytcas-space-3) 2px; font-size: var(--ytcas-fs-xs); color: var(--ytcas-text-2); border-top: 1px solid var(--ytcas-border); }
+.sess.sm-item { display: flex; gap: var(--ytcas-space-2); align-items: flex-start; }
+.sess.sm-item.in-group { padding-left: calc(var(--ytcas-space-3) + 10px); border-top-style: dashed; }
+.sess.sm-item:focus-visible { outline: 2px solid var(--ytcas-focus-ring); outline-offset: -2px; }
+.sess.sm-item:hover:not([aria-current="true"]) { background: var(--ytcas-surface-2); }
+.sm-chk { margin-top: 3px; flex: none; }
+.sm-body { min-width: 0; flex: 1; }
+.sm-vid { font-family: var(--ytcas-font-mono); color: var(--ytcas-text-2); }
+.sm-ops { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sm-empty { padding: var(--ytcas-space-5); }
+.sm-status { display: flex; align-items: center; gap: var(--ytcas-space-2); flex-wrap: wrap; padding: var(--ytcas-space-2) var(--ytcas-space-3);
+  border-top: 1px solid var(--ytcas-border); font-size: var(--ytcas-fs-sm); color: var(--ytcas-text-2); }
+.sm-help { border-top: 1px solid var(--ytcas-border); padding: var(--ytcas-space-2) var(--ytcas-space-3); font-size: var(--ytcas-fs-xs); color: var(--ytcas-text-2); }
+.sm-help summary { cursor: pointer; font-weight: 700; }
+.sm-help p { margin: 6px 0; }
+dialog.sm-dialog { border: 0; color: var(--ytcas-text); width: min(420px, calc(100vw - 32px)); }
+dialog.sm-dialog::backdrop { background: var(--ytcas-overlay); }
+.sm-dtitle { margin: 0 0 var(--ytcas-space-2); font-size: var(--ytcas-fs-lg); }
+.sm-dialog p { margin: 6px 0; }
+.sm-names { white-space: pre-line; font-size: var(--ytcas-fs-sm); color: var(--ytcas-text-2); max-height: 6.5em; overflow: hidden; }
+.sm-warn { color: var(--ytcas-danger); font-weight: 700; }
+.sm-note { color: var(--ytcas-text-2); font-size: var(--ytcas-fs-sm); }
+
+/* 窄視窗：側欄在上方、限制高度 */
+@media (max-width: 720px) {
+  body.bk { grid-template-columns: 1fr; grid-template-rows: minmax(180px, 45vh) 1fr; }
+  .side.sm { border-right: 0; border-bottom: 1px solid var(--ytcas-border); }
+}
