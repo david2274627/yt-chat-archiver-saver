@@ -419,7 +419,7 @@
         const v0 = document.querySelector(T.video);
         // isLiveBroadcast 照舊（面板據此判斷直播／VOD；降落等「直播 → 直播」的導航不受影響），其餘不送
         const lv = metaContent(T.isLiveMeta);
-        return { videoId, metaStale: true, title: '', channelName: '', channelHandle: '', channelUrl: '', startDate: null, endDate: null,
+        return { videoId, metaStale: true, metaVerified: false, title: '', channelName: '', channelHandle: '', channelUrl: '', startDate: null, endDate: null,
           isLiveBroadcast: lv == null ? null : /^true$/i.test(lv),
           duration: v0 && Number.isFinite(v0.duration) && v0.duration > 0 ? Math.round(v0.duration) : null, liveSignalAt: null };
       }
@@ -433,6 +433,9 @@
       const d = v && Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration) : null;
       return {
         videoId,
+        // v57.1（T7-a.1，審查十一 39.1.1）microdata 自己的 videoId 與網址一致（v52 的檢查）→ 標記可信：
+        // background 以頁面的標題、頻道覆蓋已存的（v52 以前導航時存了上一場的標題）
+        metaVerified: mv === videoId,
         title: metaContent(T.titleMeta) || '',
         channelName: a ? (a.textContent || '').trim() : '',
         channelHandle: handle,

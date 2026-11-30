@@ -186,11 +186,21 @@
   }
 
   // 場次資訊合併：只補空欄位；isLive 取最新值。回傳 startedAt／endedAt 是否新取得（需重算 phase）
+  let lastMetaOverwrite = null;
   function mergeStreamMeta(s, meta) {
     let timesChanged = false;
     if (!meta || typeof meta !== 'object') return false;
+    // v57.1（T7-a.1，審查十一 39.1.1）頁面的 microdata 已確認是這一場（metaVerified）→ 標題、頻道以頁面為準覆蓋
+    // （v52 以前導航時存了上一場的標題；使用者打開那場的 watch 頁就自動修正）。覆蓋的欄位記在 lastMetaOverwrite（P4）
+    lastMetaOverwrite = null;
     for (const k of ['title', 'channelName', 'channelHandle', 'channelUrl']) {
-      if (isEmpty(s[k]) && typeof meta[k] === 'string' && meta[k]) s[k] = meta[k];
+      if (typeof meta[k] !== 'string' || !meta[k]) continue;
+      if (isEmpty(s[k])) s[k] = meta[k];
+      else if (meta.metaVerified === true && s[k] !== meta[k]) {
+        s[k] = meta[k];
+        lastMetaOverwrite = lastMetaOverwrite || { title: false, channel: false };
+        lastMetaOverwrite[k === 'title' ? 'title' : 'channel'] = true;
+      }
     }
     // v47（T5.6，審查十一 26.1）頁面 meta 說預定開播時間在未來（scheduledFuture）→ 待機室：預定時間以最新的為準（延期），
     // 已有的 startedAt（重播來源除外）降級為 startedAtSuspect（視同沒有，C.effectiveStart）；說已開播／已結束 → 解除
@@ -515,6 +525,7 @@
         const stream = (await req(sStore.get(videoId))) || newStream(videoId, now);
         Object.assign(stream, fillStreamDefaults(stream));
         recalc = mergeStreamMeta(stream, p.stream);
+        if (lastMetaOverwrite) stats.metaOverwrite = lastMetaOverwrite; // v57.1（39.1.1）
         const effStart = C.effectiveStart(stream);
         const csStore = t.objectStore('capture_sessions');
         if (p.captureSessionId != null) session = (await req(csStore.get(p.captureSessionId))) || null;
@@ -728,12 +739,13 @@
       const now = Date.now();
       const t = db.transaction(['streams', 'capture_sessions'], 'readwrite');
       let out;
-      let recalc = false;
+      let recalc = false, metaOverwrite = null;
       const work = (async () => {
         const sStore = t.objectStore('streams');
         const stream = (await req(sStore.get(videoId))) || newStream(videoId, now);
         Object.assign(stream, fillStreamDefaults(stream));
         recalc = mergeStreamMeta(stream, p.stream) && stream.messageCount > 0;
+        metaOverwrite = lastMetaOverwrite; // v57.1（39.1.1）
         const versionId = source === 'replay'
           ? resolveVersion(stream.versions, p.duration, now)
           : (stream.versions.length ? 'v1' : resolveVersion(stream.versions, null, now));
@@ -764,6 +776,7 @@
       work.catch(() => { try { t.abort(); } catch (_) { /* */ } });
       await Promise.all([work, done(t)]);
       if (recalc) await recomputePhasesUnlocked(videoId);
+      if (out && metaOverwrite) out.metaOverwrite = metaOverwrite; // v57.1（39.1.1）
       return out;
     });
   }

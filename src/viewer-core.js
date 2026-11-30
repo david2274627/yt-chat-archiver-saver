@@ -266,6 +266,15 @@
   // v55（T6.5，審查十一 37.2、37.6，使用者決定）「等待開播」期間、預定時間之後的訊息暫定 pre（32.9），時間碼旁加淡色「確認中」：
   // 還沒有採用的開播時間、沒有結束、不是待機室（預定時間已過或等待開播確認）、訊息 pre 且不早於預定時間。
   // 確認開播後依實際時間重算（effectiveStart 有值）→ 不再顯示
+  // v57.1（T7-a.1，審查十一 39.1.3）沒有結束時間、最後一則超過 12 小時的「直播」：結束時沒有分頁開著，background 沒重抓到 endDate。
+  // 後台補抓結束時間（REFRESH_ENDED）；補抓前、或抓不到時，不用紅點標直播中，改標「狀態不明」。補抓確認仍在直播（endCheck 'live'）除外
+  const STALE_LIVE_MS = 12 * 3600 * 1000;
+  function staleLive(stream, now) {
+    if (!stream || !stream.isLive || stream.endedAt != null || C.effectiveStart(stream, now) == null) return false;
+    if (stream.endCheck === 'live' && typeof stream.endCheckAt === 'number' && (now ?? Date.now()) - stream.endCheckAt < STALE_LIVE_MS) return false;
+    const last = typeof stream.lastMessageAt === 'number' ? stream.lastMessageAt : null;
+    return last != null && (typeof now === 'number' ? now : Date.now()) - last > STALE_LIVE_MS;
+  }
   function confirmingStart(m, stream, now) {
     if (!m || !stream || phaseOf(m) !== 'pre' || stream.endedAt != null || C.effectiveStart(stream, now) != null) return false;
     if (C.isFutureScheduled(stream, now)) return false;
@@ -636,7 +645,7 @@
   root.YTCAS_VIEWER_CORE = Object.freeze({
     channelUrl, scColors,
     PILLS, PHASE_LABEL, norm, contentText, displayName, authorKey, isBot, categories, indexMessage, filter,
-    matchRanges, emojiMatches, withPhaseDividers, dayKey, dayLabel, fmtDur, fmtClock, isLongStream, timecode, confirmingStart, dedupePinned, parseColor, safeImg, safeLink,
+    matchRanges, emojiMatches, withPhaseDividers, dayKey, dayLabel, fmtDur, fmtClock, isLongStream, timecode, confirmingStart, staleLive, STALE_LIVE_MS, dedupePinned, parseColor, safeImg, safeLink,
     versionOffset, vodCalibration, contentPairs, vodSortKey, sortForVod, sortByPhase, phaseOf, memberParts, isMilestone, isWaitingRoom, videoTimeOf, inRange, liveLag, atLiveEdge, nextBaseline, playheadAbs, liveTarget, median, wallSample, nextWallSamples, anchorInit, anchorStep, wallTarget, syncIndex, syncPoints, pickVersion, findLinkedStream, captureNote, raidLabel,
   });
 })(typeof globalThis !== 'undefined' ? globalThis : self);

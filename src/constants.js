@@ -113,6 +113,8 @@
       // 目前有分頁開著的場次（收錄中警告）
       STREAMS_CHANGED: 'STREAMS_CHANGED',
       OPEN_STREAMS: 'OPEN_STREAMS',
+      // v57.1（T7-a.1，審查十一 39.1.3）後台補抓舊場次的結束時間 { videoIds }（每次最多 3 場、每秒 1 場）
+      REFRESH_ENDED: 'REFRESH_ENDED',
       LIST_CAPTURE_SESSIONS: 'LIST_CAPTURE_SESSIONS',
       MIGRATE_LEGACY: 'MIGRATE_LEGACY',
       IMPORT_DATA: 'IMPORT_DATA',

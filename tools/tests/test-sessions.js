@@ -29,7 +29,7 @@
     for (const a of ['sync', 'local', 'session']) chrome.storage[a]._reset();
     M.broadcasts.length = 0;
     chrome.tabs._tabs = [];
-    chrome.downloads._list.length = 0; chrome.downloads._items.length = 0; chrome.downloads._override = null;
+    chrome.downloads._list.length = 0; chrome.downloads._items.length = 0; chrome.downloads._override = null; chrome.downloads._cancel = false;
   }
   const host = document.getElementById('host');
   const T0 = 1_764_000_000_000;
@@ -51,7 +51,7 @@
   const opened = [];
   async function mountS() {
     opened.length = 0;
-    const s = SS.mount(host, { send, open: (v) => opened.push(v), now: () => T0 + 4 * 86400e3 });
+    const s = SS.mount(host, { send, open: (v) => opened.push(v), now: () => T0 + 4 * 86400e3, noEndRefresh: true });
     await s.ready;
     return s;
   }
@@ -169,7 +169,7 @@
     const s = await mountS();
     const before = canon(await DB.queryMessages('G1Ov3wFEL5c'));
     blobs.length = 0;
-    eq(await s.exportIds(['G1Ov3wFEL5c'], false), true);
+    eq((await s.exportIds(['G1Ov3wFEL5c'], false)).ok, true);
     const want = SS.exportName(T0 + 4 * 86400e3, ['G1Ov3wFEL5c'], false);
     eq(chrome.downloads._list[0].filename, want, '下載檔名');
     await until(() => /已匯出 1 場、30 則/.test(s.els.statusText.textContent), 3000, s.els.statusText.textContent);
@@ -211,6 +211,94 @@
     chrome.downloads._override = (o, kind) => (kind === 'api' ? '7f3e-uuid.json' : null);
     await s.exportIds(['G1Ov3wFEL5c'], false);
     assert(!s.els.fallback.hidden && /不同/.test(s.els.statusText.textContent), s.els.statusText.textContent);
+  });
+
+  test('T7-a.1（39 漏掉第 1 點）先匯出再刪除：下載被取消 → 不刪除、顯示「匯出沒有完成，所以沒有刪除」；檔名被改寫但已完成 → 照常刪除', async () => {
+    await resetAll(); await seed();
+    const s = await mountS();
+    chrome.downloads._cancel = true;
+    let p = s.confirmDelete(['Ramen000002']);
+    await clickDialog(s, 'export-delete');
+    const r = await p;
+    eq([r.canceled, r.exportFailed], [true, true]);
+    assert(await DB.getStream('Ramen000002'), '沒有刪除');
+    assert(/匯出沒有完成，所以沒有刪除/.test(s.els.statusText.textContent), s.els.statusText.textContent);
+    chrome.downloads._cancel = false;
+    chrome.downloads._override = (o, kind) => (kind === 'api' ? '7f3e-uuid.json' : null);
+    p = s.confirmDelete(['Ramen000002']);
+    await clickDialog(s, 'export-delete');
+    eq((await p).deleted, 1, '檔名不同但已完成：照常刪除');
+    assert(!(await DB.getStream('Ramen000002')));
+    assert(/已刪除 1 場.*匯出檔：7f3e-uuid\.json/.test(s.els.statusText.textContent), '顯示實際檔名：' + s.els.statusText.textContent);
+  });
+
+  test('T7-a.1（39.1.3）沒有結束時間、最後一則超過 12 小時 → 「狀態不明」；開後台時批次補抓結束時間，有 endDate → 「已結束」', async () => {
+    await resetAll(); await seed();
+    const real = Date.now();
+    self.fetch = async (u) => (String(u).includes('Other000001')
+      ? new Response('<meta itemprop="startDate" content="' + new Date(T0 + 2 * 86400e3).toISOString() + '"><meta itemprop="endDate" content="' + new Date(T0 + 2 * 86400e3 + 3600e3).toISOString() + '">', { status: 200 })
+      : new Response('', { status: 404 }));
+    const s2host = document.createElement('aside'); document.body.append(s2host);
+    try {
+      const s = SS.mount(s2host, { send, open: () => {}, now: () => real });
+      await s.ready;
+      const tag = (v) => (s2host.querySelector('[data-vid="' + v + '"] .tagx') || {}).textContent || '';
+      eq(tag('Other000001'), '狀態不明', '補抓前');
+      await until(async () => (await DB.getStream('Other000001')).endedAt != null, 8000, '補抓結束時間');
+      await s.refresh();
+      eq([tag('Other000001'), tag('Ramen000001')], ['已結束', '狀態不明'], '抓到 → 已結束；抓不到 → 狀態不明');
+      eq(tag('G1Ov3wFEL5c'), '已結束');
+    } finally { self.fetch = self.__blockedFetch; s2host.remove(); }
+  });
+
+  test('T7-a.1（39 漏掉第 2 點）匯入分批：每批最多 N 則（場次、置頂、收錄紀錄在第一批）→ 結果與內容一致；預覽在本頁計算（不經 SW 訊息）', async () => {
+    await resetAll(); await seed();
+    const h2 = document.createElement('aside'); document.body.append(h2);
+    try {
+      const s = SS.mount(h2, { send, open: () => {}, now: () => T0 + 4 * 86400e3, noEndRefresh: true, importChunk: 7 });
+      await s.ready;
+      const before = canon(await DB.queryMessages('G1Ov3wFEL5c'));
+      blobs.length = 0;
+      await s.exportIds(['G1Ov3wFEL5c'], false);
+      const text = await blobs[blobs.length - 1].text();
+      const p = s.confirmDelete(['G1Ov3wFEL5c']); await clickDialog(s, 'delete'); await p;
+      const sent0 = [];
+      const ip = s.importText(text);
+      await until(() => dlg(s).open);
+      await clickDialog(s, 'import');
+      const r = await ip;
+      eq([r.ok, r.result.chunks, r.result.added, r.result.streams], [true, 5, 30, 1], '30 則 ÷ 7 → 5 批');
+      eq(canon(await DB.queryMessages('G1Ov3wFEL5c')), before, '內容一致');
+      assert(typeof r.preview.previewMs === 'number', '預覽耗時');
+    } finally { h2.remove(); }
+  });
+
+  test('T7-a.1（39 漏掉第 2 點）大檔案（合成資料 20,000 則、3 場）：預覽與分批匯入的大小與耗時（記錄用）', async () => {
+    await resetAll();
+    const streams = [], messages = [];
+    for (let k = 0; k < 3; k++) {
+      const v = 'BigFile00' + k + 'x';
+      streams.push({ videoId: v, title: '大檔 ' + k, channelHandle: '@big', startedAt: T0, isLive: false });
+      for (let i = 0; i < (k === 0 ? 12000 : 4000); i++) messages.push({ id: 'ChwKbig' + k + '_' + i, videoId: v, type: 'text', authorHandle: '@u' + (i % 300), runs: [{ text: '大量訊息測試 ' + i + ' 這是一段稍長的內容，用來估計實際的檔案大小' }], timestampAbs: T0 + i * 1000, videoOffsetSec: i, phase: 'live', sources: ['live'] });
+    }
+    const text = JSON.stringify({ formatVersion: 2, app: self.YTCAS_CONST.EXPORT_APP, exportedAt: Date.now(), streams, messages, pinnedMessages: [], captureSessions: [] });
+    const h2 = document.createElement('aside'); document.body.append(h2);
+    try {
+      const s = SS.mount(h2, { send, open: () => {}, now: () => T0, noEndRefresh: true });
+      await s.ready;
+      const t0 = performance.now();
+      const ip = s.importText(text);
+      await until(() => dlg(s).open, 60000, '預覽');
+      const tPre = performance.now() - t0;
+      assert(/20,000 則（預計新增 20,000 則/.test(dlg(s).textContent), dlg(s).textContent);
+      const t1 = performance.now();
+      await clickDialog(s, 'import');
+      const r = await ip;
+      const tImp = performance.now() - t1;
+      eq([r.ok, r.result.chunks, r.result.added, r.result.streams], [true, 10, 20000, 3], '12000/2000 + 4000/2000 × 2 = 6 + 2 + 2 = 10 批');
+      self.__bigImport = { bytes: text.length, previewMs: Math.round(tPre), importMs: Math.round(tImp), chunks: r.result.chunks };
+      document.getElementById('summary').dataset.big = JSON.stringify(self.__bigImport);
+    } finally { h2.remove(); }
   });
 
   test('匯入：格式不符、不是 JSON → 顯示原因、不寫入', async () => {

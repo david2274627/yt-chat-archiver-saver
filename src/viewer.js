@@ -1282,12 +1282,15 @@
       if (!s) return;
       // v47（26.1）預定開播時間在未來 → 待機室（不論 startedAt）；已降級的 startedAt 視同沒有
       const eff = C.effectiveStart(s);
-      const liveNow = s.isLive && s.endedAt == null && eff != null;
+      // v57.1（39.1.3）沒有結束時間、最後一則超過 12 小時 → 不是紅點「直播中」，標「狀態不明」
+      const stale = CORE.staleLive(s, Date.now());
+      const liveNow = s.isLive && s.endedAt == null && eff != null && !stale;
       if (liveNow) { const d = el('span', 'live-dot'); d.setAttribute('aria-hidden', 'true'); meta.appendChild(d); }
-      const status = liveNow ? '直播中' : C.isFutureScheduled(s) ? '待機室' : s.startPending ? '等待開播' : (eff == null && s.scheduledStartAt) ? '待機室' : s.endedAt ? '已結束' : '';
+      const status = stale ? '狀態不明' : liveNow ? '直播中' : C.isFutureScheduled(s) ? '待機室' : s.startPending ? '等待開播' : (eff == null && s.scheduledStartAt) ? '待機室' : s.endedAt ? '已結束' : '';
       const parts = [];
       if (embed && status) parts.push(status);
       if (!embed) parts.push(s.title || s.videoId);
+      if (!embed && stale) parts.push('狀態不明');
       parts.push(fmtN(S.items.length) + ' 則');
       meta.append(parts.join(' · '));
       meta.title = parts.join(' · ');
@@ -1347,7 +1350,7 @@
         S.diag.dbCount = msgs.length;
         // 載入期間收到的推播：資料庫快照之後的才補上（upsert 以 id／別名去重，不會重複計數）
         if (S.pendingPush.length) { const pend = S.pendingPush; S.pendingPush = []; upsert(pend); }
-        const liveNow = S.stream.isLive && S.stream.endedAt == null;
+        const liveNow = S.stream.isLive && S.stream.endedAt == null && !CORE.staleLive(S.stream, Date.now());
         // T5.1：時間軸同步中（播放器時間比資料先到）不覆寫「↓ 回到播放位置」
         if (S.mode !== 'sync') resume.textContent = embed || liveNow ? '↓ 恢復自動捲動' : '↓ 跳到最新';
         apply({ reset: true, toBottom: embed || liveNow, toTop: !(embed || liveNow) });

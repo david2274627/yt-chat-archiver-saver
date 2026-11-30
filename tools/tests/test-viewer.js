@@ -585,6 +585,27 @@
     }
   });
 
+  test('T7-a.1（39.1.3）沒有結束時間、最後一則超過 12 小時：標頭不顯示紅點、標「狀態不明」；補抓確認仍在直播（endCheck live）→ 紅點', async () => {
+    await resetDb();
+    const VS = 'vidSTALE001', old = Date.now() - 2 * 86400e3;
+    await put({ videoId: VS, title: 'S', isLive: true, startedAt: old, startedAtSource: 'meta-actual', lastMessageAt: old + 60e3, messageCount: 1, versions: [], linkedVideos: [] },
+      [mk({ id: 'st1', videoId: VS, timestampAbs: old + 60e3, videoOffsetSec: 60 })]);
+    await DB.close();
+    let c = V.mount(host, { embed: false, videoId: VS, noPick: true });
+    await c.ready; await frame();
+    eq([!!c.els.meta.querySelector('.live-dot'), /狀態不明/.test(c.els.meta.textContent)], [false, true], c.els.meta.textContent);
+    c = V.mount(host, { embed: true, videoId: VS });
+    await c.ready; await frame();
+    eq([!!c.els.meta.querySelector('.live-dot'), /狀態不明/.test(c.els.meta.textContent)], [false, true], '面板也一樣');
+    await resetDb();
+    await put({ videoId: VS, title: 'S', isLive: true, startedAt: old, startedAtSource: 'meta-actual', lastMessageAt: old + 60e3, endCheck: 'live', endCheckAt: Date.now(), messageCount: 1, versions: [], linkedVideos: [] },
+      [mk({ id: 'st1', videoId: VS, timestampAbs: old + 60e3, videoOffsetSec: 60 })]);
+    await DB.close();
+    c = V.mount(host, { embed: false, videoId: VS, noPick: true });
+    await c.ready; await frame();
+    eq(!!c.els.meta.querySelector('.live-dot'), true, '確認仍在直播');
+  });
+
   test('T7-a：後台用側欄場次清單時（noPick）不建下拉選單、載入後通知（onLoaded）；STREAMS_CHANGED 刪了目前這場 → 重新載入（清單變空）', async () => {
     await resetDb();
     const VD = 'vidDELETED1';

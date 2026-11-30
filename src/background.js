@@ -635,10 +635,21 @@ async function fixRaidEnds(opts) {
   return out;
 }
 
+// v57.1（T7-a.1，審查十一 39.1.1）頁面 microdata 已確認是這一場（metaVerified）、標題或頻道與已存的不同 → 已以頁面為準覆蓋：
+// P4 meta-overwrite（只有布林）；後台清單重讀（分組重算）
+function noteMetaOverwrite(videoId, o) {
+  if (diagOn('P4')) diagLog('P4', 'meta-overwrite', { title: !!o.title, channel: !!o.channel }, { env: 'bg', videoId });
+  broadcast({ type: RT.STREAMS_CHANGED, updated: [videoId] });
+}
 // fixStreamMeta(videoId)：重新抓 watch 頁，覆蓋標題與頻道（導航時存了上一場的標題）。不帶參數：列出同頻道同標題、
 // 開始時間相差 6 小時內的場次組（只有 4 碼與筆數）。預覽只比較是否相同；{ dryRun: false } 才寫入
+// v57.1（T7-a.1，審查十一 39.2）fixStreamMeta({ all: true })：同標題組的每一場都重抓（每秒最多 1 場），
+// 預覽列出標題或頻道會改變的場次（4 碼＋findStream 提示）；{ all: true, dryRun: false } 只更新有變化的場次。
+// 單場與 all 都以 include 重試標題（會員限定）；更新後推播 STREAMS_CHANGED，後台的分組自動重算
 async function fixStreamMeta(videoId, opts) {
+  if (videoId && typeof videoId === 'object') { opts = videoId; videoId = null; }
   const dryRun = !(opts && opts.dryRun === false);
+  if (!videoId && opts && opts.all) return fixStreamMetaAll(dryRun, opts);
   if (!videoId) {
     const list = await DB.listStreams();
     const groups = new Map();
@@ -650,16 +661,43 @@ async function fixStreamMeta(videoId, opts) {
   if (!isVideoIdStr(videoId)) return { ok: false, error: 'bad-video-id' };
   const s = await DB.getStream(videoId);
   if (!s) return { ok: false, error: 'no-stream' };
+  const r = await streamMetaOne(s, dryRun);
+  if (r.updated) broadcast({ type: RT.STREAMS_CHANGED, updated: [videoId] });
+  return r;
+}
+async function streamMetaOne(s, dryRun) {
+  const videoId = s.videoId;
   let meta;
-  try { meta = await fetchStreamMeta(videoId, s.scheduledStartAt); } catch (e) { return { ok: false, error: 'fetch:' + C.asciiOnly(String(e && e.message)).slice(0, 40) }; }
-  if (!meta || !meta.title) return { ok: false, error: 'no-title' };
-  const out = { ok: true, dryRun, v: v4(videoId), titleChanges: meta.title !== s.title, channelChanges: (meta.channelHandle || '') !== (s.channelHandle || '') || (meta.channelName || '') !== (s.channelName || '') };
+  try { meta = await fetchStreamMeta(videoId, s.scheduledStartAt, { needTitle: true }); } catch (e) { return { ok: false, v: v4(videoId), error: 'fetch:' + C.asciiOnly(String(e && e.message)).slice(0, 40) }; }
+  if (!meta || !meta.title) return { ok: false, v: v4(videoId), error: 'no-title' };
+  const out = { ok: true, dryRun, v: v4(videoId), titleChanges: meta.title !== s.title, channelChanges: (meta.channelHandle || '') !== (s.channelHandle || '') || (meta.channelName || '') !== (s.channelName || ''),
+    cred: meta.credentialsUsed || 'omit' };
   if (dryRun || !(out.titleChanges || out.channelChanges)) return Object.assign(out, { updated: false });
   await DB.updateStream(videoId, (x) => {
     x.title = meta.title;
     for (const k of ['channelName', 'channelHandle', 'channelUrl']) if (meta[k]) x[k] = meta[k];
   });
   return Object.assign(out, { updated: true });
+}
+async function fixStreamMetaAll(dryRun, opts) {
+  const gap = typeof opts.intervalMs === 'number' ? opts.intervalMs : 1000;
+  const list = await DB.listStreams();
+  const groups = new Map();
+  for (const s of list) { if (!s.title) continue; if (!groups.has(s.title)) groups.set(s.title, []); groups.get(s.title).push(s); }
+  const targets = [];
+  for (const arr of groups.values()) if (arr.length > 1) targets.push(...arr);
+  const out = { dryRun, all: true, groups: Array.from(groups.values()).filter((a) => a.length > 1).length, checked: 0, changes: [], failed: [], updated: 0, findStream: FIND_HINT };
+  for (let i = 0; i < targets.length; i++) {
+    if (i && gap) await new Promise((r) => setTimeout(r, gap)); // 每秒最多 1 場
+    const r = await streamMetaOne(targets[i], dryRun);
+    out.checked++;
+    if (!r.ok) { out.failed.push({ v: r.v, error: r.error }); continue; }
+    if (r.titleChanges || r.channelChanges) out.changes.push({ v: r.v, titleChanges: r.titleChanges, channelChanges: r.channelChanges, cred: r.cred });
+    if (r.updated) out.updated++;
+  }
+  if (out.updated) broadcast({ type: RT.STREAMS_CHANGED, updated: targets.map((s) => s.videoId) });
+  console.info('[ytcas] fixStreamMeta（全部同標題組）' + (dryRun ? '（預覽）' : ''), out);
+  return out;
 }
 
 // v51（T6.2，審查十一 32.11）SC 的金額分級：await YTCAS_BG.scTiers()（或 { videoId }）
@@ -1002,7 +1040,7 @@ async function reclassifySystem(opts) {
 // ---------------------------------------------------------------- 訊息處理
 // 只有擴充功能頁面（viewer、popup）可以執行破壞性或管理操作；content script（https 頁面）不行
 const isExtensionPage = (sender) => !!sender && sender.id === chrome.runtime.id && !String(sender.url || '').startsWith('https://');
-const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.OPEN_STREAMS, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
+const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.OPEN_STREAMS, RT.REFRESH_ENDED, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
   RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER]);
 
 // v44（T5.3 (J)）「在後台開啟此場次」失敗：SW console warnOnce（代碼只有 ASCII，不含網址與個人資料）
@@ -1073,8 +1111,10 @@ function parseWatchHtml(html, knownScheduled) {
 // T3.7（審查十追加六 A-2）：預設 credentials: 'omit'（不帶使用者登入狀態，避免影響觀看紀錄等）；
 // 取不到任何時間 meta（例如會員限定直播未登入看不到）時，才以 'include' 重試一次
 const hasTimeMeta = (m) => !!m && (m.startedAt != null || m.scheduledStartAt != null || m.endedAt != null || !!m.startPending);
-async function fetchStreamMeta(videoId, knownScheduled) {
-  if (metaInflight.has(videoId)) return metaInflight.get(videoId);
+// v57.1（T7-a.1，審查十一 39.1.1，比照 F-19 第 3 點）opts.needTitle：omit 取不到標題時也以 include 重試一次（fixStreamMeta 用）
+async function fetchStreamMeta(videoId, knownScheduled, opts) {
+  const needTitle = !!(opts && opts.needTitle);
+  if (metaInflight.has(videoId) && !needTitle) return metaInflight.get(videoId);
   const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoId);
   const get = async (credentials) => {
     const r = await fetch(url, { credentials });
@@ -1085,15 +1125,17 @@ async function fetchStreamMeta(videoId, knownScheduled) {
     let meta = null;
     let err = null;
     try { meta = await get('omit'); } catch (e) { err = e; }
-    if (hasTimeMeta(meta)) return meta;
+    if (hasTimeMeta(meta) && (!needTitle || meta.title)) return meta;
     try {
       const m2 = await get('include');
-      if (hasTimeMeta(m2) || !meta) { m2.credentialsUsed = 'include'; return m2; }
+      if (hasTimeMeta(m2) || !meta || (needTitle && !meta.title && m2.title)) { m2.credentialsUsed = 'include'; return m2; }
     } catch (e) { if (!meta) throw err || e; }
     return meta;
-  })().finally(() => metaInflight.delete(videoId));
-  metaInflight.set(videoId, p);
-  return p;
+  })();
+  if (needTitle) return p;
+  const q = p.finally(() => metaInflight.delete(videoId));
+  metaInflight.set(videoId, q);
+  return q;
 }
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
@@ -1294,6 +1336,7 @@ const handlers = {
     const policy = await capturePolicy(await handleOf(videoId, stream));
     if (!policy.allowed) return { allowed: false, reason: policy.reason };
     const r = await DB.captureStart({ videoId, source: msg.source, duration: msg.duration, stream });
+    if (r && r.metaOverwrite) noteMetaOverwrite(videoId, r.metaOverwrite);
     // v52（T6.3，審查十一 33.1 第 3 點）嵌入式聊天室在導航後沒有送標題（頁面 microdata 還是上一場的，content.js 不送）→ 背景抓 watch 頁補上
     if (msg.source === 'live' && !stream.title) {
       DB.getStream(videoId).then((s) => {
@@ -1355,6 +1398,7 @@ const handlers = {
       broadcast({ type: RT.NEW_MESSAGES, videoId, messages: r.changed });
       enqueueHandles(r.changed.map((m) => m.authorHandle)).catch(() => {});
     }
+    if (r.metaOverwrite) noteMetaOverwrite(videoId, r.metaOverwrite);
     // T3.6：到期時在背景重新抓取 meta（不阻塞回應；結果在下一批的回應中帶給擷取端）
     const src = C.CAPTURE_SOURCES.includes(msg.source) ? msg.source : 'live';
     maybeRefetchMeta(videoId, r.stream, src).catch((e) => console.info('[ytcas] 場次資訊更新失敗', String(e && e.message)));
@@ -1462,6 +1506,31 @@ const handlers = {
   // v57（T7-a，37.7 第 4 點）目前有分頁開著的場次（watch 頁、彈出視窗）：刪除收錄中的場次時另外警告
   async [RT.OPEN_STREAMS]() {
     return { videoIds: Array.from(await openVideoIds()) };
+  },
+
+  // v57.1（T7-a.1，審查十一 39.1.3）沒有結束時間的舊場次：後台補抓 watch 頁（omit，取不到時間 meta 才 include）。
+  // 有 endDate → 寫入結束時間（phase 依 F-14 重算）；isLiveNow true → 記 endCheck 'live'（仍在直播）；其他 → 'unknown'（狀態不明）。
+  // 每次最多 3 場、每秒 1 場；結果記在場次的 endCheck／endCheckAt（後台 6 小時內不重抓同一場）
+  async [RT.REFRESH_ENDED](msg) {
+    const ids = (Array.isArray(msg.videoIds) ? msg.videoIds : []).filter(isVideoIdStr).slice(0, 3);
+    const out = { checked: 0, ended: 0, live: 0, unknown: 0 };
+    for (let i = 0; i < ids.length; i++) {
+      if (i) await new Promise((r) => setTimeout(r, typeof msg.intervalMs === 'number' ? msg.intervalMs : 1000));
+      const s = await DB.getStream(ids[i]);
+      if (!s || s.endedAt != null) continue;
+      let meta = null;
+      try { meta = await fetchStreamMeta(ids[i], s.scheduledStartAt); } catch (_) { meta = null; }
+      out.checked++;
+      let kind = 'unknown';
+      if (meta && meta.endedAt != null) {
+        await DB.saveMessages({ videoId: ids[i], source: 'live', stream: { endedAt: meta.endedAt, endedAtSource: meta.endedAtSource || 'meta-actual', startedAt: meta.startedAt, startedAtSource: meta.startedAtSource }, messages: [] });
+        kind = 'ended';
+      } else if (meta && meta.isLiveNow === true) kind = 'live';
+      out[kind]++;
+      await DB.updateStream(ids[i], (x) => { x.endCheck = kind; x.endCheckAt = Date.now(); });
+    }
+    if (out.checked) broadcast({ type: RT.STREAMS_CHANGED, updated: ids });
+    return out;
   },
 
   async [RT.RESET_STREAM](msg) {

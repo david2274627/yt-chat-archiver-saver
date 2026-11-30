@@ -1094,6 +1094,7 @@
       const i = st.info || {};
       const m = { isLive: source !== 'replay' };
       for (const k of ['title', 'channelName', 'channelHandle', 'channelUrl']) if (i[k]) m[k] = i[k];
+      if (i.metaVerified === true && i.videoId === st.videoId && i.title) m.metaVerified = true; // v57.1（39.1.1）
       for (const k of ['startedAt', 'startedAtSource', 'endedAt', 'endedAtSource', 'scheduledStartAt']) if (st.stream[k] != null) m[k] = st.stream[k];
       if (st.stream.startPending) m.startPending = true;
       if (typeof st.stream.scheduledFuture === 'boolean') m.scheduledFuture = st.stream.scheduledFuture; // v47（26.1）

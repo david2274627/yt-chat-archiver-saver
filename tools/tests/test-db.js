@@ -1428,6 +1428,72 @@
     eq([b.aliasIds, b.tsSource, b.timestampAbs], [['CTMPAAAAAAAAAAAAAAAAfar-b1'], 'arrival', t0 + 10000], '正式 id 為主、時間取到達時間');
   });
 
+  test('T7-a.1（39.1.1、39.2）頁面 microdata 已確認（metaVerified）→ 標題與頻道以頁面為準覆蓋、P4 meta-overwrite、推播；沒確認只補空欄位；fixStreamMeta 的 include 重試；fixStreamMeta({ all: true }) 預覽／只更新有變化的', async () => {
+    await resetAll();
+    await chrome.storage.local.set({ [self.YTCAS_CONST.DIAG.STATE_KEY]: { active: true, probes: ['P4'], startAt: Date.now(), endsAt: Date.now() + 3600e3 } });
+    const W1 = 'M3naTPXYRbs', W2 = 'ksn_aaaaaaa';
+    await DB.saveMessages({ videoId: W1, source: 'live', stream: { title: '拉麵', channelHandle: '@hakase', channelName: '葉加瀬' }, messages: [msg()] });
+    // 沒確認（導航舊 microdata 的情況）：不覆蓋
+    await DB.saveMessages({ videoId: W1, source: 'live', stream: { title: '別的標題', channelHandle: '@other' }, messages: [] });
+    eq((await DB.getStream(W1)).title, '拉麵', '沒確認：不覆蓋');
+    M.broadcasts.length = 0;
+    const r = await send({ type: 'SAVE_MESSAGES', videoId: W1, source: 'live', stream: { title: 'RuRu 生日', channelHandle: '@ruru', channelName: 'RuRu', metaVerified: true }, messages: [] });
+    assert(r && r.added === 0, '回應');
+    const s = await DB.getStream(W1);
+    eq([s.title, s.channelHandle, s.channelName], ['RuRu 生日', '@ruru', 'RuRu'], '以頁面為準');
+    assert(M.broadcasts.some((b) => b.type === 'STREAMS_CHANGED' && b.updated && b.updated[0] === W1), '推播（後台分組重算）');
+    const ce = await DB.captureStart({ videoId: W1, source: 'live', stream: { title: 'RuRu 生日', channelHandle: '@ruru', metaVerified: true } });
+    assert(!ce.metaOverwrite, '相同時不算覆蓋');
+    // fixStreamMeta：omit 抓不到標題（會員限定）→ include 重試
+    await DB.saveMessages({ videoId: W2, source: 'live', stream: { title: 'RuRu 生日', channelHandle: '@ruru' }, messages: [msg()] });
+    const creds = [];
+    self.fetch = async (u, o) => { creds.push(o && o.credentials); const inc = o && o.credentials === 'include';
+      return new Response((inc ? '<meta name="title" content="【Japanese Ramen Simulator】葉加瀬">' : '') + '<meta itemprop="startDate" content="2026-11-15T15:01:00Z">' +
+        '<span itemprop="author"><link itemprop="url" href="http://www.youtube.com/@hakase"><link itemprop="name" content="葉加瀬"></span>', { status: 200 }); };
+    try {
+      const one = await BG.fixStreamMeta(W2);
+      eq([one.ok, one.titleChanges, one.cred, creds], [true, true, 'include', ['omit', 'include']], 'omit 沒有標題 → include 重試');
+      creds.length = 0;
+      const pre = await BG.fixStreamMeta({ all: true, intervalMs: 0 });
+      eq([pre.dryRun, pre.groups, pre.checked, pre.changes.map((x) => x.v).sort(), pre.updated], [true, 1, 2, [W1.slice(0, 4), W2.slice(0, 4)], 0]);
+      assert(/findStream/.test(pre.findStream), '附 findStream 提示');
+      eq((await DB.getStream(W2)).title, 'RuRu 生日', '預覽不寫入');
+      M.broadcasts.length = 0;
+      const run = await BG.fixStreamMeta({ all: true, dryRun: false, intervalMs: 0 });
+      eq(run.updated, 2);
+      eq([(await DB.getStream(W2)).title, (await DB.getStream(W2)).channelHandle], ['【Japanese Ramen Simulator】葉加瀬', '@hakase']);
+      assert(M.broadcasts.some((b) => b.type === 'STREAMS_CHANGED'), '推播');
+    } finally { self.fetch = self.__blockedFetch; await chrome.storage.local.remove(self.YTCAS_CONST.DIAG.STATE_KEY); }
+  });
+
+  test('T7-a.1（39.1.3）REFRESH_ENDED：沒有結束時間的舊場次補抓 watch 頁 → 有 endDate 寫入（已結束）／isLiveNow → live／抓不到 → unknown；每次最多 3 場；staleLive', async () => {
+    await resetAll();
+    const CORE = self.YTCAS_VIEWER_CORE;
+    const now = Date.now(), old = now - 2 * 86400e3;
+    for (const v of ['oldEnd0001', 'oldLive001', 'oldFail001', 'oldXtra001']) {
+      await DB.saveMessages({ videoId: v, source: 'live', stream: { title: v, startedAt: old, startedAtSource: 'meta-actual', isLive: true }, messages: [msg({ id: v + 'm', timestampAbs: old + 60e3 })] });
+    }
+    eq(CORE.staleLive(await DB.getStream('oldEnd0001'), now), true, '超過 12 小時、沒有結束時間 → 狀態不明');
+    self.fetch = async (u) => {
+      if (String(u).includes('oldEnd0001')) return new Response('<meta itemprop="startDate" content="' + new Date(old).toISOString() + '"><meta itemprop="endDate" content="' + new Date(old + 3600e3).toISOString() + '">', { status: 200 });
+      if (String(u).includes('oldLive001')) return new Response('<meta itemprop="startDate" content="' + new Date(old).toISOString() + '"><script>var x={"liveBroadcastDetails":{"isLiveNow":true}}</script>', { status: 200 });
+      return new Response('', { status: 404 });
+    };
+    try {
+      M.broadcasts.length = 0;
+      const r = await send({ type: 'REFRESH_ENDED', videoIds: ['oldEnd0001', 'oldLive001', 'oldFail001', 'oldXtra001'], intervalMs: 0 }, PAGE);
+      eq([r.checked, r.ended, r.live, r.unknown], [3, 1, 1, 1], '最多 3 場');
+      const e = await DB.getStream('oldEnd0001');
+      eq([e.endedAt, e.endCheck, CORE.staleLive(e, now)], [old + 3600e3, 'ended', false]);
+      const l = await DB.getStream('oldLive001');
+      eq([l.endCheck, CORE.staleLive(l, now)], ['live', false], '確認仍在直播：不標狀態不明');
+      const f = await DB.getStream('oldFail001');
+      eq([f.endCheck, CORE.staleLive(f, now)], ['unknown', true]);
+      eq((await DB.getStream('oldXtra001')).endCheck, undefined, '第 4 場不處理');
+      assert(M.broadcasts.some((b) => b.type === 'STREAMS_CHANGED'), '推播');
+    } finally { self.fetch = self.__blockedFetch; }
+  });
+
   test('T6.6（38.5 第 1 點）直播中的 meta 重抓每 5 分鐘：SW 重新啟動（記憶體清空）後沿用 storage.session 的上次時間，不會每分鐘重抓；P4 帶 restored', async () => {
     await resetAll();
     const now = Date.now();

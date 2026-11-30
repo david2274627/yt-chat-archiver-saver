@@ -41,6 +41,8 @@
   // 狀態：已結束／待機室／等待開播／直播中（最近 2 小時內有訊息）；其他不標
   function status(s, now) {
     if (s.endedAt != null) return { k: 'ended', t: '已結束' };
+    // v57.1（39.1.3）沒有結束時間、最後一則超過 12 小時：補抓前或抓不到 → 狀態不明（不標直播中）
+    if (root.YTCAS_VIEWER_CORE && root.YTCAS_VIEWER_CORE.staleLive(s, now)) return { k: 'unknown', t: '狀態不明' };
     if (C.isFutureScheduled(s, now)) return { k: 'waiting', t: '待機室' };
     if (s.startPending) return { k: 'waiting', t: '等待開播' };
     if (s.isLive && C.effectiveStart(s, now) != null && now - (s.lastMessageAt || 0) < LIVE_RECENT_MS) return { k: 'live', t: '直播中' };
@@ -162,7 +164,28 @@
       const ids = new Set(st.streams.map((s) => s.videoId));
       for (const v of Array.from(st.checked)) if (!ids.has(v)) st.checked.delete(v);
       render();
+      refreshEnded();
       return st.streams;
+    }
+    // v57.1（T7-a.1，審查十一 39.1.3）沒有結束時間的舊場次：背景補抓結束時間（每批 3 場，background 每秒 1 場；
+    // 同一場 6 小時內只抓一次，本頁也只送一次）。完成後 background 推播 STREAMS_CHANGED → 清單重讀
+    const endTried = new Set();
+    let endBusy = null;
+    function refreshEnded() {
+      if (endBusy || opts.noEndRefresh) return endBusy;
+      const CORE = root.YTCAS_VIEWER_CORE;
+      if (!CORE) return null;
+      const t = now();
+      const want = st.streams.filter((s) => CORE.staleLive(s, t) && !endTried.has(s.videoId) && !(typeof s.endCheckAt === 'number' && t - s.endCheckAt < 6 * 3600e3)).map((s) => s.videoId);
+      if (!want.length) return null;
+      endBusy = (async () => {
+        for (let i = 0; i < want.length; i += 3) {
+          const batch = want.slice(i, i + 3);
+          for (const v of batch) endTried.add(v);
+          try { await send({ type: RT.REFRESH_ENDED, videoIds: batch }); } catch (_) { /* 下次開後台再試 */ }
+        }
+      })().finally(() => { endBusy = null; refresh(); });
+      return endBusy;
     }
     function visible() {
       let arr = st.streams.filter((s) => matches(s, st.q));
@@ -182,7 +205,7 @@
       const sta = status(s, now());
       const dt = fmtDateTime(startOf(s));
       if (dt) m.append(el('span', null, dt));
-      if (sta.t) m.append(el('span', 'tagx' + (sta.k === 'live' ? ' live' : ''), sta.t));
+      if (sta.t) { const tg = el('span', 'tagx' + (sta.k === 'live' ? ' live' : ''), sta.t); if (sta.k === 'unknown') tg.title = '沒有結束時間、最後一則超過 12 小時：結束時沒有分頁開著，補抓不到結束時間'; m.append(tg); }
       m.append(el('span', null, fmtN(s.messageCount) + ' 則'), el('span', null, fmtSize(s.approxBytes)), el('code', 'sm-vid', String(s.videoId).slice(0, 4)));
       const ops = el('div', 'sm-ops');
       const oYt = btn('YouTube ↗', 'sm-op', '在 YouTube 開啟（新分頁）');
@@ -296,10 +319,15 @@
       const act = await dialog('刪除 ' + ss.length + ' 場？', lines, [
         { act: 'export-delete', text: '先匯出再刪除' }, { act: 'cancel', text: '取消' }, { act: 'delete', text: '刪除', cls: 'danger' }]);
       if (act === 'cancel' || !act) return { canceled: true };
-      if (act === 'export-delete') { const ok = await exportIds(ids, false); if (!ok) { say('匯出沒有完成，所以沒有刪除'); return { canceled: true, exportFailed: true }; } }
-      return doDelete(ids, msgs);
+      let note = '';
+      if (act === 'export-delete') {
+        const ex = await exportIds(ids, false);
+        if (!ex.ok) { say('匯出沒有完成，所以沒有刪除（' + (ex.state === 'interrupted' ? '下載被取消或失敗' : '等不到下載結果') + '）', { fallback: ex.state !== 'error' }); return { canceled: true, exportFailed: true }; }
+        note = '；匯出檔：' + baseOf(ex.actual);
+      }
+      return doDelete(ids, msgs, note);
     }
-    async function doDelete(ids, msgs) {
+    async function doDelete(ids, msgs, note) {
       st.busy = true;
       try {
         const r = await send({ type: RT.DELETE_STREAMS, videoIds: ids });
@@ -308,7 +336,7 @@
         st.recent = st.recent.filter((v) => !ids.includes(v));
         try { const p = chrome.storage.local.set({ [RECENT_KEY]: st.recent }); if (p && p.catch) p.catch(() => {}); } catch (_) { /* ignore */ }
         await refresh();
-        say('已刪除 ' + ids.length + ' 場（' + fmtN(msgs) + ' 則）');
+        say('已刪除 ' + ids.length + ' 場（' + fmtN(msgs) + ' 則）' + (note || ''));
         if (ids.includes(st.current)) { const next = visible()[0]; openStream(next ? next.videoId : ''); }
         return { ok: true, deleted: ids.length };
       } finally { st.busy = false; }
@@ -317,14 +345,18 @@
     // ---------------- 匯出（20.6／24.5：downloads 的實際檔名與後備下載）
     const baseOf = (p) => String(p || '').split(/[\\/]/).pop();
     const sameName = (actual, want) => { const a = baseOf(actual); return a === want || a.replace(/ \(\d+\)(?=\.[^.]+$)/, '') === want; };
-    async function actualName(find) {
-      for (let i = 0; i < 60; i++) {
+    // v57.1（T7-a.1，審查十一 39 漏掉第 1 點）下載的結束狀態：complete＝完成、interrupted＝取消／中斷／失敗、unknown＝等不到結果。
+    // 「先匯出再刪除」只有 complete 才刪（檔名被改寫但已完成 → 照常刪除並顯示實際檔名）。v57 只要 Blob 建好就刪 → 使用者以為有備份
+    const DL_WAIT_MS = opts.dlWaitMs || 120000;
+    async function waitDownload(find) {
+      const t0 = Date.now();
+      while (Date.now() - t0 < DL_WAIT_MS) {
         let it = null;
-        try { it = (await chrome.downloads.search(find))[0] || null; } catch (_) { return ''; }
-        if (it && it.filename) return it.filename;
+        try { it = (await chrome.downloads.search(find))[0] || null; } catch (_) { return { state: 'unknown', filename: '' }; }
+        if (it && (it.state === 'complete' || it.state === 'interrupted')) return { state: it.state, filename: it.filename || '' };
         await new Promise((r) => setTimeout(r, 100));
       }
-      return '';
+      return { state: 'unknown', filename: '' };
     }
     async function downloadAnchor(blob, want) {
       const url = URL.createObjectURL(blob);
@@ -332,26 +364,28 @@
       const a = el('a'); a.href = url; a.download = want; a.hidden = true;
       doc.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      const actual = await actualName({ startedAfter: since, orderBy: ['-startTime'], limit: 1 });
-      const ok = !!actual && sameName(actual, want);
+      const w = await waitDownload({ startedAfter: since, orderBy: ['-startTime'], limit: 1 });
+      const ok = w.state === 'complete' && sameName(w.filename, want);
       if (ok && st.dlMode !== 'anchor') { st.dlMode = 'anchor'; try { chrome.storage.local.set({ [DL_MODE_KEY]: 'anchor' }); } catch (_) { /* ignore */ } }
-      return { actual, ok };
+      return { actual: w.filename, ok, state: w.state, how: 'anchor' };
     }
     async function download(blob, want) {
       st.lastExport = { blob, want };
       if (st.dlMode === 'anchor') return downloadAnchor(blob, want);
       const url = URL.createObjectURL(blob);
       try {
-        const id = await chrome.downloads.download({ url, filename: want, saveAs: false, conflictAction: 'uniquify' });
-        const actual = typeof id === 'number' ? await actualName({ id }) : '';
-        return { actual, ok: !!actual && sameName(actual, want) };
+        let id;
+        try { id = await chrome.downloads.download({ url, filename: want, saveAs: false, conflictAction: 'uniquify' }); } catch (_) { return { actual: '', ok: false, state: 'interrupted', how: 'api' }; }
+        const w = typeof id === 'number' ? await waitDownload({ id }) : { state: 'unknown', filename: '' };
+        return { actual: w.filename, ok: w.state === 'complete' && sameName(w.filename, want), state: w.state, how: 'api' };
       } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
     }
     bFallback.addEventListener('click', async () => {
       if (!st.lastExport) return;
       const r = await downloadAnchor(st.lastExport.blob, st.lastExport.want);
-      say('實際檔名：' + (baseOf(r.actual) || '（取不到）') + '（後備方式，存在「下載」資料夾）', { fallback: !r.ok });
+      say(r.state === 'complete' ? '實際檔名：' + baseOf(r.actual) + '（後備方式，存在「下載」資料夾）' : '後備方式也沒有完成下載', { fallback: !r.ok });
     });
+    // 回傳 { ok: 下載完成, state, actual }；ok 才算「有備份」
     async function exportIds(ids, all) {
       try {
         const data = await DB.exportData(all ? {} : { videoIds: ids });
@@ -360,18 +394,27 @@
         const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
         const r = await download(blob, want);
         const head = '已匯出 ' + n + ' 場、' + fmtN(data.messages.length) + ' 則（' + fmtSize(blob.size) + '）';
+        if (r.state !== 'complete') {
+          say('匯出沒有完成（' + (r.state === 'interrupted' ? '下載被取消或失敗' : '等不到下載結果') + '）', { fallback: true });
+          return { ok: false, state: r.state };
+        }
         if (r.ok) say(head + '：' + baseOf(r.actual));
-        else say(head + '。實際檔名' + (r.actual ? '「' + baseOf(r.actual) + '」與「' + want + '」不同，通常是其他擴充功能改寫了下載檔名' : '取不到（下載可能被取消）'), { fallback: true });
-        return true;
-      } catch (e) { say('匯出失敗：' + C.asciiOnly(String(e && e.message)).slice(0, 80)); return false; }
+        else say(head + '。實際檔名「' + baseOf(r.actual) + '」與「' + want + '」不同，通常是其他擴充功能改寫了下載檔名', { fallback: true });
+        return { ok: true, state: r.state, actual: r.actual };
+      } catch (e) { say('匯出失敗：' + C.asciiOnly(String(e && e.message)).slice(0, 80)); return { ok: false, state: 'error' }; }
     }
 
     // ---------------- 匯入（先預覽；重複匯入不會重複）
+    // v57.1（T7-a.1，審查十一 39 漏掉第 2 點）大檔案：預覽在本頁直接讀 IndexedDB（唯讀，不經 SW 訊息）；
+    // 寫入分批送給 background（每批最多 IMPORT_CHUNK 則訊息；場次、置頂、收錄紀錄放在該場的第一批），不受訊息大小限制
+    const IMPORT_CHUNK = opts.importChunk || 2000;
     async function importText(text) {
       let data;
       try { data = JSON.parse(text); } catch (_) { await dialog('無法匯入', ['檔案不是 JSON。'], [{ act: 'cancel', text: '關閉' }]); return { ok: false, error: 'json' }; }
       let pre;
-      try { pre = await send({ type: RT.IMPORT_DATA, data, dryRun: true }); } catch (e) { pre = { ok: false, error: String(e && e.message) }; }
+      const t0 = Date.now();
+      try { pre = await DB.importData(data, { dryRun: true }); } catch (e) { pre = { ok: false, error: String(e && e.message).slice(0, 120) }; }
+      if (pre && pre.ok !== false) pre.previewMs = Date.now() - t0;
       if (!pre || pre.ok === false || pre.streams == null) {
         await dialog('無法匯入', ['格式不符：' + ((pre && pre.error) || '沒有回應')], [{ act: 'cancel', text: '關閉' }]);
         return { ok: false, error: 'format' };
@@ -386,12 +429,48 @@
       if (act !== 'import') return { ok: false, canceled: true, preview: pre };
       st.busy = true;
       try {
-        const r = await send({ type: RT.IMPORT_DATA, data });
-        if (!r || r.ok === false) { say('匯入失敗：' + ((r && r.error) || '沒有回應')); return { ok: false }; }
+        const chunks = importChunks(data, IMPORT_CHUNK);
+        const r = { streams: 0, messages: 0, added: 0, merged: 0, unchanged: 0, fpMerged: 0, pinnedAdded: 0, sessionsAdded: 0, chunks: chunks.length };
+        const vids = new Set();
+        for (let i = 0; i < chunks.length; i++) {
+          if (chunks.length > 1) say('匯入中…（' + (i + 1) + '／' + chunks.length + ' 批）');
+          const x = await send({ type: RT.IMPORT_DATA, data: chunks[i] });
+          if (!x || x.ok === false) { say('匯入失敗（第 ' + (i + 1) + '／' + chunks.length + ' 批）：' + ((x && x.error) || '沒有回應') + '。已寫入的批次不會重複，可以重新匯入同一個檔案'); await refresh(); return { ok: false, chunk: i }; }
+          for (const k of ['messages', 'added', 'merged', 'unchanged', 'fpMerged', 'pinnedAdded', 'sessionsAdded']) r[k] += x[k] || 0;
+          for (const v of x.videoIds || []) vids.add(v);
+        }
+        r.streams = vids.size;
         await refresh();
         say('已匯入 ' + r.streams + ' 場：新增 ' + fmtN(r.added) + ' 則、合併 ' + fmtN(r.merged + r.fpMerged) + ' 則、未變 ' + fmtN(r.unchanged) + ' 則');
         return { ok: true, result: r, preview: pre };
       } finally { st.busy = false; }
+    }
+    // 匯入檔切成多批（每批仍是合法的匯入格式；同一場的場次、置頂、收錄紀錄只在第一批）
+    function importChunks(data, size) {
+      if (data && data.app === C.EXPORT_APP && Array.isArray(data.streams) && Array.isArray(data.messages)) {
+        const base = { formatVersion: data.formatVersion, app: data.app, exportedAt: data.exportedAt };
+        const by = (arr) => { const m = new Map(); for (const x of arr || []) { const v = x && x.videoId; if (!m.has(v)) m.set(v, []); m.get(v).push(x); } return m; };
+        const msgs = by(data.messages), pins = by(data.pinnedMessages), sess = by(data.captureSessions);
+        const ids = new Set(data.streams.map((s) => s && s.videoId));
+        for (const v of msgs.keys()) ids.add(v); // 沒有場次紀錄的訊息（理論上不會有）
+        const out = [];
+        for (const v of ids) {
+          const stream = data.streams.filter((s) => s && s.videoId === v);
+          const ms = msgs.get(v) || [];
+          for (let i = 0; i === 0 || i < ms.length; i += size) {
+            out.push(Object.assign({}, base, { streams: i ? [] : stream, messages: ms.slice(i, i + size), pinnedMessages: i ? [] : pins.get(v) || [], captureSessions: i ? [] : sess.get(v) || [] }));
+          }
+        }
+        return out.length ? out : [data];
+      }
+      if (data && typeof data.videoId === 'string' && Array.isArray(data.messages) && data.formatVersion === undefined) { // v2.6.0
+        const out = [];
+        for (let i = 0; i === 0 || i < data.messages.length; i += size) {
+          out.push(Object.assign({}, data, { messages: data.messages.slice(i, i + size), pinnedMessages: i ? [] : data.pinnedMessages || [] }));
+        }
+        return out;
+      }
+      return [data];
     }
 
     // ---------------- 事件
@@ -418,7 +497,7 @@
     try { chrome.runtime.onMessage.addListener(onMsg); } catch (_) { /* ignore */ }
 
     const ready = (async () => { await loadRecent(); await refresh(); })();
-    return { ready, refresh, render, setCurrent, openStream, confirmDelete, doDelete, exportIds, importText, state: st,
+    return { ready, refresh, render, refreshEnded, setCurrent, openStream, confirmDelete, doDelete, exportIds, importText, state: st,
       els: { list, search: sInput, sorts, zero: bZero, batch, expSel: bExpSel, delSel: bDelSel, all: bAll, importBtn: bImport, status: stat, statusText: statText, fallback: bFallback, dialog: dlg, help },
       _onMessage: onMsg };
   }

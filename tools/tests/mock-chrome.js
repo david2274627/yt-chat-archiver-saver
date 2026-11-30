@@ -121,7 +121,8 @@
         if (v) name = v;
         const it = { id, filename: '', startTime: new Date().toISOString(), state: 'in_progress' };
         d._items.push(it);
-        setTimeout(() => { it.filename = d._dir + name.replace(/\//g, '\\'); it.state = 'complete'; }, 50);
+        // v57.1（T7-a.1）_cancel：模擬使用者取消下載（state interrupted、沒有檔名）
+        setTimeout(() => { if (d._cancel) { it.state = 'interrupted'; return; } it.filename = d._dir + name.replace(/\//g, '\\'); it.state = 'complete'; }, 50);
         return id;
       },
       download: (o) => { const d = self.chrome.downloads; d._list.push(o); return Promise.resolve(d._add(o, 'api')); },
