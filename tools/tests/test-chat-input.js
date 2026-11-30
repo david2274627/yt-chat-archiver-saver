@@ -241,9 +241,11 @@
       // 點開：內層 #collapse-container 0 → 108，投票元素往上長到 140（外層維持 40）
       poll.setAttribute('expanded', ''); coll.style.height = '108px';
       await until(() => bz() === 202, 1000, '原地展開 → 讓出空間（600 − 398）');
+      await until(() => { wp.scan(); return logs.some(([, d]) => d.why === 'expand'); }, 4000, 'P7 展開紀錄');
       poll.removeAttribute('expanded'); coll.style.height = '0px';
       await until(() => bz() === 102, 1000, '收合 → 恢復');
-      await until(() => logs.filter(([, d]) => d.why === 'collapse').length >= 1, 2000, 'P7 收合紀錄');
+      // 面板被隱藏（頁面不渲染）時 ResizeObserver 與計時器都會被節流：等待時主動執行一次比對（與每 3 秒的 scan 相同）
+      await until(() => { wp.scan(); return logs.filter(([, d]) => d.why === 'collapse').length >= 1; }, 4000, 'P7 收合紀錄（ResizeObserver 或每 3 秒的比對）');
       const ex = logs.find(([, d]) => d.why === 'expand')[1], co = logs.find(([, d]) => d.why === 'collapse')[1];
       eq([ex.t, ex.outer.h, ex.inner.h, ex.inner.top, ex.collapse.h], ['yt-live-chat-poll-renderer', 40, 140, 398, 108], '展開：外層 40、內層 140 往上長');
       assert(ex.attrs.includes('expanded') && !('text' in ex), '屬性名稱 ' + JSON.stringify(ex.attrs));

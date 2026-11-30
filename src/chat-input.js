@@ -354,7 +354,8 @@
     const scan = () => {
       if (!opts.active()) return;
       if (S.chat.pollInBanner) doc.querySelectorAll(S.chat.pollInBanner).forEach((p) => {
-        if (lastInner.has(p)) return;
+        // v57.1：已追蹤的也每 3 秒比對一次（頁面不渲染時——背景分頁、隱藏的視窗——ResizeObserver 會延後觸發）
+        if (lastInner.has(p)) { logToggle(p); return; }
         logToggle(p);
         observe(p);
         if (S.chat.pollCollapse) p.querySelectorAll(S.chat.pollCollapse).forEach(observe);
