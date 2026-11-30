@@ -1,6 +1,14 @@
 /* v57（T7-a，審查十一 37.7）後台：側欄場次清單（src/sessions.js）＋檢視器。只用 tokens.css 的變數（SPEC 第 10 節） */
-body.bk { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; height: 100%; }
-body.bk #app { min-width: 0; height: 100%; }
+body.bk { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; }
+body.bk #app { min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
+
+/* v57.1（T7-a.1，審查十一 39.1.2）後台兩側的捲軸一直看得到：明確設定 ::-webkit-scrollbar（也停用 Windows Chrome 的覆蓋式捲軸）。
+   不設 scrollbar-width／scrollbar-color：Chrome 121 起設了標準屬性就會忽略 ::-webkit-scrollbar。面板（YouTube 頁上的）不變 */
+body.bk .list.vlist::-webkit-scrollbar, body.bk .sm-list::-webkit-scrollbar { width: 10px; }
+body.bk .list.vlist::-webkit-scrollbar-track, body.bk .sm-list::-webkit-scrollbar-track { background: var(--ytcas-surface-2); }
+body.bk .list.vlist::-webkit-scrollbar-thumb, body.bk .sm-list::-webkit-scrollbar-thumb {
+  background-color: var(--ytcas-text-3); border-radius: var(--ytcas-radius-pill); border: 2px solid var(--ytcas-surface-2); min-height: 40px; }
+body.bk .list.vlist::-webkit-scrollbar-thumb:hover, body.bk .sm-list::-webkit-scrollbar-thumb:hover { background-color: var(--ytcas-text-2); }
 body.bk .panel.app:not(.embed) { max-width: none; margin: 0; box-shadow: none; }
 
 .side.sm { height: 100%; min-height: 0; overflow: hidden; }
