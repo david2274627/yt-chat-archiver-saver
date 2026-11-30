@@ -262,6 +262,15 @@
   - P1 分頁載入時間、擷取端修訂號、背景時的暫時 id（38.5 第 2 點，commit `2ad7616`）。
   - SPEC v56、CHANGELOG、測試清單、報告（本段落所在的 commit）。
 
+- v57／T7-a 後台場次管理（`docs/review-2026-11-17.md` 第 37.7、38 節；報告為 `docs/reports/2026-11-30-t7a-backend.md`）：
+  - 側欄場次清單、各項與批次的匯出／刪除、匯入預覽、「確認中」3 小時上限（commit `b1e924b`）。
+  - SPEC v57、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v57（2026-11-30，T7-a）
+- 第 8 節 T7-a：實作細節（`src/sessions.js`、`styles/backend.css`、狀態、斷線重接分組、檔名、0 則與 `unknown_stream` 的說明）。
+- 訊息：`STREAMS_CHANGED`、`OPEN_STREAMS`；`EXPORT_STREAM` 的 `videoIds`；匯入預覽 `newStreams`／`newMessages`。
+- F-08：「確認中」3 小時上限。
+
 ### 規格 v56（2026-11-30，T6.6）
 - 6.8：置頂列投票原地展開（`chat.pollInBanner`、`chat.pollCollapse`、聯集量測）、P7 `expand`／`collapse`。
 - F-08：直播離線（`PANEL.OFFLINE_STALL_MS`、`OFFLINE_RESUME_SEC`、P4 `live-offline`）。
