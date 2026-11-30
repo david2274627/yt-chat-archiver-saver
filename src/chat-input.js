@@ -31,6 +31,22 @@
     return out;
   }
 
+  // v56（38.2）元素本身與可見子孫（最多 6 層、80 個）的矩形
+  function unionRects(el, win) {
+    const out = [];
+    const self = visibleRect(el, win);
+    if (self) out.push(self);
+    const walk = (p, depth) => {
+      for (const c of p.children) {
+        if (out.length >= 80) return;
+        const r = visibleRect(c, win);
+        if (r) out.push(r);
+        if (depth < 6) walk(c, depth + 1);
+      }
+    };
+    walk(el, 0);
+    return out;
+  }
   // v54（35.1）投票卡選擇器（空字串＝不啟用）
   const pollSels = (S) => [S.chat.pollBanner, S.chat.pollCard].filter((x) => typeof x === 'string' && x);
 
@@ -51,6 +67,13 @@
       rootEl.querySelectorAll(sel).forEach((el) => {
         const r = visibleRect(el, win);
         if (r && r.top < vh) wlTop = wlTop == null ? r.top : Math.min(wlTop, r.top);
+      });
+    }
+    // v56（T6.6，審查十一 38.2）置頂列裡的投票：取投票元素本身與其可見子孫的聯集（最上方的頂端）。
+    // 外層 banner-renderer 收合時 40px、overflow:hidden；原地展開時若只是內層變高或往上長，只看外層會量不到
+    if (S.chat.pollInBanner) {
+      rootEl.querySelectorAll(S.chat.pollInBanner).forEach((el) => {
+        for (const r of unionRects(el, win)) if (r.top < vh && r.bottom > 0) wlTop = wlTop == null ? r.top : Math.min(wlTop, r.top);
       });
     }
     // 2. 覆蓋層的可見子元素
@@ -181,12 +204,15 @@
       const hosts = [];
       for (const sel of S.chat.pollHosts || []) doc.querySelectorAll(sel).forEach((el) => hosts.push(el));
       const renderer = doc.querySelector(S.chat.renderer);
-      const key = hosts.concat(renderer ? [renderer] : []);
+      // v56（38.2）投票元素上的屬性與 class（collapsed／expanded 之類，名稱待實機確認）變化也立即重新量測
+      const polls = S.chat.pollInBanner ? Array.from(doc.querySelectorAll(S.chat.pollInBanner)) : [];
+      const key = hosts.concat(renderer ? [renderer] : [], polls);
       if (key.length === st.hostEls.length && key.every((el, i) => el === st.hostEls[i])) return;
       if (st.mo) st.mo.disconnect();
       st.mo = new win.MutationObserver(() => { st.moves++; bind(); schedule(false); });
       for (const h of hosts) st.mo.observe(h, { childList: true, subtree: true });
       if (renderer) st.mo.observe(renderer, { attributes: true, attributeFilter: ['has-action-panel-renderer'] });
+      for (const p of polls) st.mo.observe(p, { attributes: true, subtree: true });
       st.hostEls = key;
     }
     // 候選元素出現或被重建時重新監看（ResizeObserver 只看得到已綁定的元素）
@@ -196,6 +222,11 @@
       for (const sel of S.chat.bottomZone) doc.querySelectorAll(sel).forEach((el) => { want.push(el); if (el.parentElement) want.push(el.parentElement); });
       // v54（35.1）投票橫幅收合（約 40px）／展開：直接監看含投票的 banner-renderer，高度一變就重新量測、更新裁切
       for (const sel of pollSels(S)) doc.querySelectorAll(sel).forEach((el) => want.push(el));
+      // v56（38.2）原地展開：投票元素本身與 #collapse-container 也直接監看（外層 40px 不變時也看得到）
+      if (S.chat.pollInBanner) doc.querySelectorAll(S.chat.pollInBanner).forEach((el) => {
+        want.push(el);
+        if (S.chat.pollCollapse) el.querySelectorAll(S.chat.pollCollapse).forEach((c) => want.push(c));
+      });
       bindHosts();
       const same = want.length === st.observed.length && want.every((el, i) => el === st.observed[i]);
       if (same) return;
@@ -295,14 +326,43 @@
       logs++;
       try { opts.onLog('poll-structure', Object.assign({ why }, d)); } catch (_) { /* ignore */ }
     };
+    // v56（T6.6，審查十一 38.2 第 3 點）置頂列投票的展開／收合：另有 10 筆額度（v55 的 20 筆常在載入時就被 found 用完）。
+    // 記外層（banner-renderer）、內層（投票元素）、#collapse-container 的高度與頂端，以及投票元素上的屬性名稱（不記值與文字）
+    let toggles = 0;
+    const lastInner = new WeakMap();
+    const box = (x) => { if (!x) return null; const r = x.getBoundingClientRect(); return { h: Math.round(r.height), top: Math.round(r.top) }; };
+    const logToggle = (poll) => {
+      if (toggles >= 10 || !opts.active()) return;
+      const inner = box(poll), outer = box(poll.closest(S.chat.banner)), coll = box(S.chat.pollCollapse ? poll.querySelector(S.chat.pollCollapse) : null);
+      const prev = lastInner.get(poll);
+      const sig = JSON.stringify([inner, outer, coll]);
+      if (prev && prev.sig === sig) return;
+      lastInner.set(poll, { sig, h: inner.h });
+      if (!prev) return; // 第一次只記基準
+      toggles++;
+      const attrs = poll.getAttributeNames().filter((a) => a !== 'id' && !a.startsWith('data-ytcas')).slice(0, 20);
+      try { opts.onLog('poll-structure', { why: inner.h > prev.h ? 'expand' : inner.h < prev.h ? 'collapse' : 'move',
+        t: poll.tagName.toLowerCase(), outer, inner, collapse: coll, attrs, classes: poll.classList.length }); } catch (_) { /* ignore */ }
+    };
+    const onResize = (ents) => ents.forEach((e) => {
+      const t = e.target;
+      const poll = S.chat.pollInBanner && (t.matches(S.chat.pollInBanner) ? t : t.closest(S.chat.pollInBanner));
+      if (poll) logToggle(poll);
+      log(t, 'resize');
+    });
+    const observe = (el) => { if (!win.ResizeObserver) return; if (!ro) ro = new win.ResizeObserver(onResize); ro.observe(el); };
     const scan = () => {
-      if (!opts.active() || logs >= 20) return;
+      if (!opts.active()) return;
+      if (S.chat.pollInBanner) doc.querySelectorAll(S.chat.pollInBanner).forEach((p) => {
+        if (lastInner.has(p)) return;
+        logToggle(p);
+        observe(p);
+        if (S.chat.pollCollapse) p.querySelectorAll(S.chat.pollCollapse).forEach(observe);
+      });
+      if (logs >= 20) return;
       for (const el of doc.querySelectorAll('*')) {
         if (!POLL_RE.test(el.tagName) && !(el.id && POLL_RE.test(el.id))) continue;
-        if (!seen.has(el)) {
-          log(el, 'found');
-          if (win.ResizeObserver) { if (!ro) ro = new win.ResizeObserver((ents) => ents.forEach((e) => log(e.target, 'resize'))); ro.observe(el); }
-        }
+        if (!seen.has(el)) { log(el, 'found'); observe(el); }
       }
     };
     timer = win.setInterval(scan, 3000);

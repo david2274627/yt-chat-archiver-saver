@@ -173,6 +173,11 @@ yt-live-chat-renderer
      - 14:21:47：屬性拿掉，`#action-panel` 回到 0／0，子元素沒有尺寸。所以動作面板那種只出現約 1 秒，之後回到置頂列的收合狀態。
      - 那一刻的 `zone-structure`（`closed`，`bottomZoneHeight 108`）沒有 `#action-panel`，是因為它已經是 0，**量測沒有算錯**。當時面板是關著的（14:21:40 關閉）。
      - 32.6 待機室那次完整露出的投票卡，應該也是這一種。
+  - **點開時原地展開（待實機確認，審查十一 38.1、38.2）**：
+    - 2026-11-26 15:58:41～42 又錄到一次「載入時在 `#action-panel` 展開（202@335）→ 約 1 秒後 YouTube 拿掉 `has-action-panel-renderer`、收回置頂列（40@493）」，看起來是 YouTube 自己的行為。
+    - 使用者點開收合列時**沒有出現** `has-action-panel-renderer`，推測投票在置頂列裡原地展開：`#collapse-container` 從 0 長高、`yt-live-chat-poll-renderer` 變高，外層 `banner-renderer` 是否跟著變高、內容是往上或往下長都未知。
+    - 無痕視窗（沒有本套件）點開可以展開並維持。
+    - v56（T6.6）：量測取投票元素與其可見子孫的聯集；ResizeObserver 監看投票元素與 `#collapse-container`；MutationObserver 監看投票元素的屬性與 class。P7 `poll-structure` 的 `expand`／`collapse` 記外層、內層、`#collapse-container` 的高度與頂端與屬性名稱，下次點開時可確認結構。
   - v55（T6.5）處理：`chat.pollBanner` 改為 `yt-live-chat-banner-renderer:has(yt-live-chat-banner-poll-renderer, yt-live-chat-poll-renderer)`；`#action-panel` 本來就在白名單。另以 MutationObserver 監看 `#action-panel`、置頂列的子節點與 renderer 的 `has-action-panel-renderer`，搬動後立即重新量測（`chat.pollHosts`）。
   - 以下是 v53 以前的推測，保留供參考。
 - 2026-11-22（32.6）：待機室的投票卡（題目一行、4 個選項）在底部完整露出 → 那次的 T6 量測有算到它（`#chat > #action-panel` 或覆蓋層）。

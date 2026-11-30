@@ -329,7 +329,24 @@ function report(data) {
     if (zs.some((r) => (r.data.els || []).some((x) => x && x.role === '[removed]'))) notes.push('zone-structure：有 role 被消毒成 [removed]（v50 的記錄；v51 起 role 只用允許的字元）');
   }
   // ---- v52（T6.3，審查十一 33.8.4）P7 poll-structure：投票卡的實際位置（不記文字）
-  const ps = (byProbe.P7 || []).filter((r) => r.kind === 'poll-structure' && r.data);
+  const psAll = (byProbe.P7 || []).filter((r) => r.kind === 'poll-structure' && r.data);
+  // v56（T6.6，38.2）置頂列投票的展開／收合（expand／collapse／move）另列一表
+  const pt = psAll.filter((r) => ['expand', 'collapse', 'move'].includes(r.data.why));
+  const ps = psAll.filter((r) => !pt.includes(r));
+  if (pt.length) {
+    L('## 置頂列投票的展開／收合（P7 poll-structure，' + pt.length + ' 筆）');
+    L();
+    L('外層＝`yt-live-chat-banner-renderer`、內層＝投票元素本身、collapse＝`#collapse-container`（高度@頂端）。屬性只有名稱。');
+    L();
+    L('| 時間 | 環境 | 動作 | 元素 | 外層 | 內層 | collapse | 屬性（class 數） |');
+    L('|---|---|---|---|---|---|---|---|');
+    const b = (x) => (x ? x.h + '@' + x.top : '—');
+    for (const r of pt) {
+      const d = r.data;
+      L('| ' + [hm(r.ts), (r.ctx && r.ctx.env) || '—', d.why, d.t, b(d.outer), b(d.inner), b(d.collapse), (d.attrs || []).join(', ') + '（' + (d.classes ?? '—') + '）'].map(esc).join(' | ') + ' |');
+    }
+    L();
+  }
   if (ps.length) {
     L('## 投票卡結構（P7 poll-structure，' + ps.length + ' 筆）');
     L();

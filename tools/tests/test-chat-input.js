@@ -218,6 +218,39 @@
     } finally { ci.stop(); vb.remove(); mgr.style.bottom = ''; }
   });
 
+  test('T6.6（38.2）置頂列投票原地展開：外層維持 40px（overflow hidden）、內層往上長 → 面板讓出空間；收合後恢復；P7 poll-structure 展開／收合各一筆（外層、內層、#collapse-container、屬性名稱）', async () => {
+    reset();
+    const S = W().YTCAS_SEL;
+    const mk = (tag, attrs, kids) => { const e = D().createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); for (const k of kids || []) e.append(k); return e; };
+    const mgr = q('yt-live-chat-banner-manager');
+    mgr.style.top = ''; mgr.style.height = ''; mgr.style.bottom = '62px';
+    const coll = mk('div', { id: 'collapse-container', style: 'display:block;height:0px' });
+    const poll = mk('yt-live-chat-poll-renderer', { style: 'display:block;position:absolute;left:0;right:0;bottom:0' }, [mk('yt-live-chat-poll-header-renderer', { style: 'display:block;height:32px' }), coll]);
+    const pollB = mk('yt-live-chat-banner-renderer', { style: 'display:block;position:relative;height:40px;overflow:hidden' }, [mk('div', { id: 'banner-container' }, [mk('div', { id: 'contents' }, [poll])])]);
+    const vb = mk('div', { id: 'visible-banners' }, [pollB]);
+    mgr.append(vb);
+    const sent = [], logs = [];
+    const ci = W().YTCAS_CHAT_INPUT.create({ doc: D(), win: W(), S, C: W().YTCAS_CONST, post: (type, d) => sent.push(d),
+      accept: (e) => e.source === W().parent && !!e.data && e.data.__ytcas === true });
+    const wp = W().YTCAS_CHAT_INPUT.watchPolls({ doc: D(), win: W(), S, active: () => true, onLog: (k, d) => logs.push([k, d]) });
+    const bz = () => sent[sent.length - 1].bottomZoneHeight;
+    try {
+      ci.start();
+      frame.contentWindow.postMessage({ __ytcas: true, type: 'PANEL_STATE', on: true, paused: false }, location.origin);
+      await until(() => bz() === 102, 2000, '收合：600 − 498');
+      // 點開：內層 #collapse-container 0 → 108，投票元素往上長到 140（外層維持 40）
+      poll.setAttribute('expanded', ''); coll.style.height = '108px';
+      await until(() => bz() === 202, 1000, '原地展開 → 讓出空間（600 − 398）');
+      poll.removeAttribute('expanded'); coll.style.height = '0px';
+      await until(() => bz() === 102, 1000, '收合 → 恢復');
+      await until(() => logs.filter(([, d]) => d.why === 'collapse').length >= 1, 2000, 'P7 收合紀錄');
+      const ex = logs.find(([, d]) => d.why === 'expand')[1], co = logs.find(([, d]) => d.why === 'collapse')[1];
+      eq([ex.t, ex.outer.h, ex.inner.h, ex.inner.top, ex.collapse.h], ['yt-live-chat-poll-renderer', 40, 140, 398, 108], '展開：外層 40、內層 140 往上長');
+      assert(ex.attrs.includes('expanded') && !('text' in ex), '屬性名稱 ' + JSON.stringify(ex.attrs));
+      eq([co.inner.h, co.collapse.h], [32, 0]);
+    } finally { ci.stop(); wp.stop(); vb.remove(); mgr.style.bottom = ''; frame.contentWindow.postMessage({ __ytcas: true, type: 'PANEL_STATE', on: false }, location.origin); }
+  });
+
   test('T6.5（37.1）投票的第 2、3 種位置：置頂列＋yt-live-chat-poll-renderer（收合）露出；點開後搬到 #action-panel（展開 202px）→ 立即重新量測、讓出高度；搬回置頂列（收合）→ 回到 102', async () => {
     reset();
     const S = W().YTCAS_SEL;

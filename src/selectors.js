@@ -117,6 +117,10 @@
       pollBanner: 'yt-live-chat-banner-renderer:has(yt-live-chat-banner-poll-renderer, yt-live-chat-poll-renderer)',
       // 投票在置頂列與動作面板之間搬動：監看這兩處的子節點變化，搬動後立即重新量測（chat-input.js）
       pollHosts: ['#chat > #action-panel', 'yt-live-chat-banner-manager'],
+      // v56（T6.6，審查十一 38.2）置頂列裡的投票元素本身（點開時推測在置頂列原地展開，**待實機確認**，dom-notes 2.11）：
+      // 量測取它與可見子孫的聯集（含往上長的部分）；ResizeObserver 監看它與 #collapse-container
+      pollInBanner: 'yt-live-chat-banner-manager yt-live-chat-poll-renderer, yt-live-chat-banner-manager yt-live-chat-banner-poll-renderer',
+      pollCollapse: '#collapse-container',
       // 量測時一律排除（含診斷清單標示原因）
       bottomZoneExclude: [
         '#item-list',
