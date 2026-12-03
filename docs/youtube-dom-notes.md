@@ -131,6 +131,10 @@ yt-live-chat-renderer
 - 實機現象（2026-11-19 02:38）：$45.00 超級貼圖在面板中沒有圖（`stickerSrc` 為空），直播畫面正常。
 - T5.3 處理：協定相對網址補 `https:`、先用屬性值再用已解析的 `.src`、只接受 https；`src` 晚於擷取出現時監看 10 秒補送；存 `alt` 當後備。
 - 待確認：`img` 的 `alt` 是否為貼圖描述（或在 `aria-label`）。
+- 實機現象（2026-12-02 04:31，審查十一 40.2，1 張截圖）：`$45.00` 超級貼圖的圖片位置只有破圖圖示；使用者表示是「新的網域」。**網域尚未記錄**，白名單不變（不猜網域）。
+  - v59：擷取時網址不在白名單、`src` 空、或找不到 `img` → P7 `img-reject`：`field`、`reason`（`host`／`empty`／`no-img`）、`host`（只有網域）、`tag`、`parent`、`attr`（`src`／`srcset`／`none`）、`srcKind`（`empty`／`data`／`blob`／`https`／`other`）、`hasSrcset`、`when`（`capture`／`late`）。
+  - v59：`src` 取不到時用 `srcset` 的第一個候選；延遲載入也監看 `srcset`（**是否真的只有 `srcset` 待實機確認**）。
+  - 確認方式：開 P7，遇到超級貼圖後匯出診斷，看 `img-reject` 的 `host`。確認後加入 `C.IMAGE_HOST_ALLOWLIST`（SPEC 第 7 節、必要時 `host_permissions`）。
 
 ### 2.8 訊息中的連結（**已驗證**：2026-11-21 19:05，使用者 T5.4 實測，審查十一 24 節表格；17.1）
 - 實機確認：`#message` 內以 `a[href]` 擷取的連結，在面板中可以點開（直播中）。
@@ -198,6 +202,9 @@ yt-live-chat-renderer
 - v56（T6.6）只用播放器時間判斷：直播中、播放器沒回報暫停、沒有 seek，`currentTime` 超過 8 秒不前進 → 離線（`C.PANEL.OFFLINE_STALL_MS`）。
   - 若實機離線時播放器回報 `paused: true`，這個判斷會把它當成使用者暫停 → 照舊顯示倒轉，就要改用離線畫面的元件。
 - 確認方式：下次斷線時面板開著、開 P4／P10，錄到恢復連線後一兩分鐘。P10 會記 `currentTime`、`paused`、徽章；P4 記 `live-offline`（開始／結束）。
+- 實機（2026-12-03 01:12，審查十一 40.3，`K9tR…`）：斷線約 3.5 分鐘，`currentTime` 停在同一值、沒暫停、徽章 `behind`，17:12:40（記錄開始後 8 秒）`live-offline true`，模式一直是 `tail` → **時間判斷在實機可用**；`paused` 回報 false。離線畫面的元件仍沒有記錄。
+  - 同一次與 40.2：面板剛建立、新頁面載入中（`currentTime` 0）也被判為離線，幾百毫秒後恢復。v59 改為播放器真的開始播放（`currentTime > 0` 且前進）後才計算。
+  - 還沒錄到：同一個頁面不重新整理、等直播自己恢復時的 `live-offline false` 與錨點重新採用。
 - **背景分頁（審查十一 39 漏掉第 4 點，待實機確認）**：分頁在背景、Chrome 暫停影片解碼時（例如靜音的影片在背景），`currentTime` 可能停住但 `paused` 仍是 false → 會被判成離線。
   - 影響：只會讓面板顯示最新，回到前景、時間又前進就恢復，影響不大。
   - 確認方式：直播中開 P4／P10，把分頁切到背景 1 分鐘以上再切回來。P4 有 `live-offline` 而且時間與切到背景吻合，就是這種情況。必要時加上 `document.hidden` 的條件（背景時不判斷離線）。

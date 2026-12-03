@@ -273,6 +273,21 @@
   - P7 投票展開／收合紀錄的後備比對、dom-notes 2.12 背景分頁（commit `3012e9d`）。
   - SPEC v58、CHANGELOG、測試清單、報告（本段落所在的 commit）。
 
+- v59／T7-a.1 小修（`docs/review-2026-11-17.md` 第 40～41 節；報告為 `docs/reports/2026-11-30-t7a-backend.md` 的「v59」一節）：
+  - 審查十一第 40～41 節、診斷摘要 2026-12-02／12-03／12-04（commit `7ca7ef1`）。
+  - 舊場次補抓結束時間在抓取前就記下抓取時間、`endBackfillStats()`（40 第 2 點，commit `08dbc04`）。
+  - 降落自動開彈出視窗的判斷依序執行、查已開的 `live_chat` 分頁、P4 `raid-popout`；新場次沒有標題或開播時間時立即補抓（40.2 第 1、2 點，commit `0710eca`）。
+  - 直播離線在播放器真的開始播放後才計算（40.2 第 4 點、40.3，commit `ab7e5d7`）。
+  - P7 `own-temp-final`、`img-reject`、`srcset` 後備、`CAPTURE_REV` 59（40.2 第 3 點、超級貼圖，commit `dc836d9`）。
+  - SPEC v59、CHANGELOG、測試清單（T7-a／T7-a.1 實測通過）、dom-notes、報告（本段落所在的 commit）。
+
+### 規格 v59（2026-12-04，T7-a.1 小修）
+- F-14：頁面覆蓋標題會跟著主播改標題更新（斷線重接分組的副作用）；`metaPollDue` 的 `missing`（P4 `meta-refetch` `tries`／`hadTitle`／`gotTitle`）。
+- F-08：直播離線的「8 秒不前進」在播放器真的開始播放後才計算。
+- F-20：P7 `own-temp-final`、`img-reject`；P4 `raid-popout`。
+- 第 7 節安全：圖片白名單補記 `www.youtube.com`、超級貼圖網域待確認、`srcset` 後備。
+- 第 8 節 T8：記憶體對照加入「主播斷線期間」（實機約 1.9 GB）。
+
 ### 規格 v58（2026-11-30，T7-a.1）
 - 第 8 節 T7-a：先匯出再刪除的資料保護、大檔匯入、狀態不明、捲軸。
 - F-14：`metaVerified` 時標題與頻道以頁面為準（P4 `meta-overwrite`）；`fixStreamMeta` 的 include 重試、`{ all: true }`。
