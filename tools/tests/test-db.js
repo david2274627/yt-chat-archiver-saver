@@ -1494,6 +1494,34 @@
     } finally { self.fetch = self.__blockedFetch; }
   });
 
+  test('v59（40 第 2 點）補抓結束時間：抓取前就記 endCheckAt（抓取途中 SW 被終止也不會每次重抓）；endBackfillStats 累計次數與到期／暫緩場數', async () => {
+    await resetAll();
+    await chrome.storage.local.remove('endBackfillStatsV59');
+    const now = Date.now(), old = now - 2 * 86400e3;
+    for (const v of ['bfHang0001', 'bfFail0001', 'bfNew00001']) {
+      await DB.saveMessages({ videoId: v, source: 'live', stream: { title: v, startedAt: old, startedAtSource: 'meta-actual', isLive: true }, messages: [msg({ id: v + 'm', timestampAbs: old + 60e3 })] });
+    }
+    let release;
+    const hang = new Promise((r) => { release = r; });
+    self.fetch = async (u) => { if (String(u).includes('bfHang0001')) { await hang; } return new Response('', { status: 404 }); };
+    try {
+      const p = send({ type: 'REFRESH_ENDED', videoIds: ['bfHang0001'], intervalMs: 0 }, PAGE);
+      let s = null;
+      for (let k = 0; k < 50 && !(s && typeof s.endCheckAt === 'number'); k++) { await new Promise((r) => setTimeout(r, 10)); s = await DB.getStream('bfHang0001'); }
+      assert(s && typeof s.endCheckAt === 'number' && s.endCheck === 'unknown', '抓取中已記下抓取時間');
+      release();
+      await p;
+      const r = await send({ type: 'REFRESH_ENDED', videoIds: ['bfFail0001'], intervalMs: 0 }, PAGE);
+      eq([r.checked, r.unknown, r.failed], [1, 1, 1], '抓不到：unknown、failed');
+      const st = await BG.endBackfillStats();
+      eq([st.total.requests, st.total.checked, st.total.unknown], [2, 2, 2], '累計（跨 SW 重啟，storage.local）');
+      eq([st.stale, st.held, st.due, st.byCheck.unknown, st.byCheck.none], [3, 2, 1, 2, 1], '抓過的 6 小時內暫緩，沒抓過的到期');
+      eq(st.dueIds, ['bfNe'], '只有 4 碼');
+      await DB.updateStream('bfFail0001', (x) => { x.endCheckAt -= 6 * 3600e3 + 1000; });
+      eq((await BG.endBackfillStats()).due, 2, '6 小時後到期');
+    } finally { release && release(); self.fetch = self.__blockedFetch; await chrome.storage.local.remove('endBackfillStatsV59'); }
+  });
+
   test('T6.6（38.5 第 1 點）直播中的 meta 重抓每 5 分鐘：SW 重新啟動（記憶體清空）後沿用 storage.session 的上次時間，不會每分鐘重抓；P4 帶 restored', async () => {
     await resetAll();
     const now = Date.now();

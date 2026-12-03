@@ -434,6 +434,39 @@ async function sourceStats(opts) {
 
 // T4.2（審查十一 9）頻道名稱解析統計（SW Console）：await YTCAS_BG.channelStats()
 // 只有筆數與失敗原因分布（不含 handle 與名稱）。佇列中尚未解析的數量一併列出
+// v59（審查十一 40 第 2 點）舊場次補抓結束時間的次數統計（SW Console）：await YTCAS_BG.endBackfillStats()
+// 累計次數存在 storage.local（跨 SW 重啟）；另外即時統計資料庫裡「沒有結束時間的舊場次」各狀態的場數，
+// 以及其中 6 小時內已抓過（不會重抓）與到期（下次開後台會抓）的場數。只回傳數字與 4 碼 videoId，不含標題
+const END_BF_KEY = 'endBackfillStatsV59';
+const END_BF_HOLD_MS = 6 * 3600e3;
+async function noteEndBackfill(out) {
+  try {
+    const o = (await chrome.storage.local.get(END_BF_KEY))[END_BF_KEY] || { requests: 0, checked: 0, ended: 0, live: 0, unknown: 0, failed: 0, firstAt: Date.now() };
+    o.requests++;
+    for (const k of ['checked', 'ended', 'live', 'unknown', 'failed']) o[k] = (o[k] || 0) + (out[k] || 0);
+    o.lastAt = Date.now();
+    await chrome.storage.local.set({ [END_BF_KEY]: o });
+  } catch (_) { /* 統計失敗不影響補抓 */ }
+}
+async function endBackfillStats() {
+  let total = null;
+  try { total = (await chrome.storage.local.get(END_BF_KEY))[END_BF_KEY] || null; } catch (_) { total = null; }
+  const CORE = self.YTCAS_VIEWER_CORE;
+  const now = Date.now();
+  const streams = await DB.listStreams();
+  const r = { total, stale: 0, held: 0, due: 0, byCheck: { none: 0, unknown: 0, live: 0 }, dueIds: [] };
+  for (const s of streams) {
+    if (s.endedAt != null) continue;
+    const stale = CORE && typeof CORE.staleLive === 'function' ? CORE.staleLive(s, now) : false;
+    if (!stale && s.endCheck !== 'live') continue;
+    r.stale++;
+    r.byCheck[s.endCheck === 'unknown' || s.endCheck === 'live' ? s.endCheck : 'none']++;
+    if (typeof s.endCheckAt === 'number' && now - s.endCheckAt < END_BF_HOLD_MS) r.held++;
+    else { r.due++; if (r.dueIds.length < 20) r.dueIds.push(String(s.videoId).slice(0, 4)); }
+  }
+  return r;
+}
+
 async function channelStats() {
   const r = await DB.channelStats();
   const q = await readQueue();
@@ -1513,13 +1546,17 @@ const handlers = {
   // 每次最多 3 場、每秒 1 場；結果記在場次的 endCheck／endCheckAt（後台 6 小時內不重抓同一場）
   async [RT.REFRESH_ENDED](msg) {
     const ids = (Array.isArray(msg.videoIds) ? msg.videoIds : []).filter(isVideoIdStr).slice(0, 3);
-    const out = { checked: 0, ended: 0, live: 0, unknown: 0 };
+    const out = { checked: 0, ended: 0, live: 0, unknown: 0, failed: 0 };
     for (let i = 0; i < ids.length; i++) {
       if (i) await new Promise((r) => setTimeout(r, typeof msg.intervalMs === 'number' ? msg.intervalMs : 1000));
       const s = await DB.getStream(ids[i]);
       if (!s || s.endedAt != null) continue;
+      // v59（審查十一 40 第 2 點）抓之前就記下抓取時間：SW 在抓取途中被終止、或抓不到，也一樣 6 小時內不重抓
+      await DB.updateStream(ids[i], (x) => { x.endCheckAt = Date.now(); if (!x.endCheck) x.endCheck = 'unknown'; });
       let meta = null;
-      try { meta = await fetchStreamMeta(ids[i], s.scheduledStartAt); } catch (_) { meta = null; }
+      let failed = false;
+      try { meta = await fetchStreamMeta(ids[i], s.scheduledStartAt); } catch (_) { meta = null; failed = true; }
+      if (!meta) failed = true;
       out.checked++;
       let kind = 'unknown';
       if (meta && meta.endedAt != null) {
@@ -1527,9 +1564,13 @@ const handlers = {
         kind = 'ended';
       } else if (meta && meta.isLiveNow === true) kind = 'live';
       out[kind]++;
+      if (failed) out.failed++;
       await DB.updateStream(ids[i], (x) => { x.endCheck = kind; x.endCheckAt = Date.now(); });
     }
-    if (out.checked) broadcast({ type: RT.STREAMS_CHANGED, updated: ids });
+    if (out.checked) {
+      await noteEndBackfill(out);
+      broadcast({ type: RT.STREAMS_CHANGED, updated: ids });
+    }
     return out;
   },
 
@@ -1752,4 +1793,4 @@ onWake();
 
 // 測試頁使用（Service Worker 中無副作用）
 self.YTCAS_BG = { handlers, capturePolicy, enqueueHandles, parseChannelHtml, parseWatchHtml, fetchStreamMeta, kickQueue,
-  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, _simulateSwRestart: () => { metaPoll.clear(); metaPollLoaded = null; metaPollRestored = false; }, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };
+  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, _simulateSwRestart: () => { metaPoll.clear(); metaPollLoaded = null; metaPollRestored = false; }, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, endBackfillStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };
