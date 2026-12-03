@@ -505,7 +505,26 @@ async function raidSeen(tabId, videoId) {
   await writeRaid(r);
 }
 const urlVideoId = (u) => { try { const x = new URL(u); return x.searchParams.get('v') || (/^\/live\/([\w-]{6,20})/.exec(x.pathname) || [])[1] || null; } catch (_) { return null; } };
-async function maybeRaidPopout(tabId, url) {
+// v59（審查十一 40.2 第 1 點）實機在 28 秒後出現第二個收錄同一場的彈出視窗（無法判斷是否自動開的）。加強：
+//   1. 判斷依序執行（tabs.onUpdated 連續觸發時，兩次判斷不會同時讀到還沒刪除的 seen）；
+//   2. 除了 popoutTabs（彈出視窗載入完成、開始收錄後才登記），也查目前開著的 live_chat 分頁網址；
+//   3. 每次判斷的結果記 P4 raid-popout（只有結果代碼與 4 碼 videoId），下次就能分辨是不是自動開的。
+let raidChain = Promise.resolve();
+function maybeRaidPopout(tabId, url) {
+  const p = raidChain.then(() => raidPopoutOnce(tabId, url));
+  raidChain = p.catch(() => {});
+  return p.then((res) => {
+    if (res && diagOn('P4')) diagLog('P4', 'raid-popout', { result: res }, { env: 'bg', tab: tabId });
+    return res;
+  });
+}
+async function popoutTabOpenFor(videoId) {
+  try {
+    const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/live_chat*', 'https://studio.youtube.com/live_chat*'] });
+    return tabs.some((t) => { try { return new URL(t.url || t.pendingUrl || '').searchParams.get('v') === videoId; } catch (_) { return false; } });
+  } catch (_) { return false; }
+}
+async function raidPopoutOnce(tabId, url) {
   const r = await readRaid();
   const s = r.seen[tabId];
   if (!s) return null;
@@ -518,6 +537,7 @@ async function maybeRaidPopout(tabId, url) {
   if (r.opened[s.videoId]) { await writeRaid(r); return 'already-opened'; }
   const pop = await readPopout();
   if (Object.values(pop).some((x) => x && x.videoId === s.videoId)) { await writeRaid(r); return 'has-popout'; }
+  if (await popoutTabOpenFor(s.videoId)) { await writeRaid(r); return 'has-popout-tab'; }
   r.opened[s.videoId] = Date.now();
   await writeRaid(r);
   try {
@@ -1179,7 +1199,8 @@ const pickTimes = (s) => DB.pickStreamTimes(s);
 //   等待開播確認（startPending）：每 60 秒一次，上限 3 小時；直播中（已開播、未結束）：每 5 分鐘一次，等 endDate。
 // 不用計時器：搭在收錄中持續送來的 SAVE_MESSAGES 上檢查是否到期（SW 休眠不影響；沒有收錄就不需要抓）。
 // 只讀 startDate／endDate／isLiveBroadcast 等 meta；credentials: 'omit'，不帶 Cookie。
-const metaPoll = new Map(); // videoId → { firstAt, lastAt }
+const metaPoll = new Map(); // videoId → { firstAt, lastAt, missTries }
+const META_MISSING_TRIES = 3;
 function metaPollDue(videoId, s, now) {
   // v52（T6.3，審查十一 33.1 第 4 點）降落暫定的結束時間（endedAtSource 'raid'）：照常重新抓取，等 meta 的 endDate 覆蓋
   if (s && s.endedAt != null && s.endedAtSource === 'raid') {
@@ -1189,6 +1210,15 @@ function metaPollDue(videoId, s, now) {
   }
   if (!s || s.endedAt != null) return null;
   const st = metaPoll.get(videoId) || { firstAt: now, lastAt: 0 };
+  // v59（審查十一 40.2 第 2 點）降落後的新場次：頁面 microdata 10 秒內沒更新（meta-stale），場次沒有標題、
+  // 或完全不知道開播時間（沒有開播、預定時間、也不在等待開播）→ 以往要等其他條件才會抓，可能一直不抓。
+  // 改為每 60 秒抓一次，最多 META_MISSING_TRIES 次（之後回到一般規則）
+  const noTimes = s.startedAt == null && s.scheduledStartAt == null && !s.startPending;
+  const noTitle = s.hasTitle === false;
+  // 只缺標題（已知開播時間）：只多抓 1 次；完全不知道開播時間：最多 META_MISSING_TRIES 次
+  if ((noTimes && (st.missTries || 0) < META_MISSING_TRIES) || (noTitle && (st.missTries || 0) < 1)) {
+    return now - st.lastAt >= C.META_POLL_PENDING_MS ? { st, kind: 'missing' } : null;
+  }
   const pending = s.startedAt == null && (s.startPending || (s.scheduledStartAt != null && s.scheduledStartAt <= now));
   if (pending) {
     // 3 小時上限：以預定開播時間起算（SW 重新啟動也不會重新計算）；不知道預定時間時以第一次檢查起算
@@ -1216,7 +1246,7 @@ function loadMetaPoll() {
       try {
         const o = (await chrome.storage.session.get(META_POLL_KEY))[META_POLL_KEY];
         if (o && typeof o === 'object') for (const [v, st] of Object.entries(o)) {
-          if (!metaPoll.has(v) && st && typeof st.lastAt === 'number') { metaPoll.set(v, { firstAt: typeof st.firstAt === 'number' ? st.firstAt : st.lastAt, lastAt: st.lastAt }); metaPollRestored = true; }
+          if (!metaPoll.has(v) && st && typeof st.lastAt === 'number') { metaPoll.set(v, { firstAt: typeof st.firstAt === 'number' ? st.firstAt : st.lastAt, lastAt: st.lastAt, missTries: typeof st.missTries === 'number' ? st.missTries : 0 }); metaPollRestored = true; }
         }
       } catch (_) { /* storage.session 不可用：只用記憶體 */ }
     })();
@@ -1226,7 +1256,7 @@ function loadMetaPoll() {
 function saveMetaPoll() {
   const o = {};
   const cut = Date.now() - 6 * 3600e3; // 6 小時沒動的不留
-  for (const [v, st] of metaPoll) if (st.lastAt >= cut) o[v] = { firstAt: st.firstAt, lastAt: st.lastAt };
+  for (const [v, st] of metaPoll) if (st.lastAt >= cut) o[v] = { firstAt: st.firstAt, lastAt: st.lastAt, missTries: st.missTries || 0 };
   try { const p = chrome.storage.session.set({ [META_POLL_KEY]: o }); if (p && p.catch) p.catch(() => {}); } catch (_) { /* ignore */ }
 }
 async function maybeRefetchMeta(videoId, timesIn, source) {
@@ -1237,13 +1267,21 @@ async function maybeRefetchMeta(videoId, timesIn, source) {
   const due = metaPollDue(videoId, times, now);
   if (!due) return null;
   due.st.lastAt = now;
+  if (due.kind === 'missing') due.st.missTries = (due.st.missTries || 0) + 1;
   metaPoll.set(videoId, due.st);
   saveMetaPoll();
   let meta;
-  try { meta = await fetchStreamMeta(videoId, times.scheduledStartAt); } catch (e) { console.info('[ytcas] 重新抓取場次資訊失敗', String(e && e.message)); return null; }
+  const needTitle = times.hasTitle === false;
+  try { meta = await fetchStreamMeta(videoId, times.scheduledStartAt); } catch (e) {
+    console.info('[ytcas] 重新抓取場次資訊失敗', String(e && e.message));
+    if (due.kind === 'missing' && diagOn('P4')) diagLog('P4', 'meta-refetch', { kind: 'missing', failed: true, tries: due.st.missTries }, { env: 'bg', videoId });
+    return null;
+  }
   // v52（T6.3，審查十一 33.8.2）每次重新抓取的結果（只有代碼與布林）：liveConfirmed 晚到時，看是 isLiveNow 遲遲不是 true 還是間隔太長
-  if (diagOn('P4')) diagLog('P4', 'meta-refetch', { kind: due.kind, isLiveNow: meta.isLiveNow ?? null, hasStart: meta.startedAt != null,
-    startSrc: meta.startedAtSource || null, hasEnd: meta.endedAt != null, confirm: meta.liveConfirmedAt != null, cred: meta.credentialsUsed || 'omit', restored: metaPollRestored }, { env: 'bg', videoId });
+  // v59（40.2 第 2 點）kind 'missing' 另帶 tries、hadTitle、gotTitle（只有布林與次數）
+  if (diagOn('P4')) diagLog('P4', 'meta-refetch', Object.assign({ kind: due.kind, isLiveNow: meta.isLiveNow ?? null, hasStart: meta.startedAt != null,
+    startSrc: meta.startedAtSource || null, hasEnd: meta.endedAt != null, confirm: meta.liveConfirmedAt != null, cred: meta.credentialsUsed || 'omit', restored: metaPollRestored },
+    due.kind === 'missing' ? { tries: due.st.missTries, hadTitle: !needTitle, gotTitle: !!meta.title } : {}), { env: 'bg', videoId });
   // v53（T6.3.1，審查十一 34.2.1 第 3 點）降落暫定的結束：重新抓取確認仍在直播（isLiveNow true、沒有 endDate）→ 撤銷、重算 phase
   // （v52 把進場卡也當成降落橫幅，被降落的直播會被提前判為結束）
   if (due.kind === 'raid-end' && meta.isLiveNow === true && meta.endedAt == null) {
@@ -1256,6 +1294,8 @@ async function maybeRefetchMeta(videoId, timesIn, source) {
   }
   const upd = {};
   for (const k of ['startedAt', 'startedAtSource', 'endedAt', 'endedAtSource', 'scheduledStartAt', 'startPending', 'scheduledFuture', 'liveConfirmedAt']) if (meta[k] != null) upd[k] = meta[k];
+  // v59（40.2 第 2 點）場次沒有標題：補上 watch 頁的標題與頻道（只補空欄位，不覆蓋）
+  if (needTitle) for (const k of ['title', 'channelName', 'channelHandle', 'channelUrl']) if (meta[k]) upd[k] = meta[k];
   if (!Object.keys(upd).length) return null;
   const r = await DB.saveMessages({ videoId, stream: upd, messages: [], source }); // 依來源等級合併並重算 phase／offset
   const got = r.stream || {};

@@ -266,6 +266,7 @@
       scheduledFuture: !!s.scheduledFuture, startedAtSuspect: !!s.startedAtSuspect, liveConfirmedAt: s.liveConfirmedAt ?? null,
       suspectSource: s.startedAt != null && eff == null ? s.startedAtSource ?? '(無)' : null, // 診斷：被降級的 startedAt 的來源
       channelHandle: s.channelHandle || '', isLive: !!s.isLive,
+      hasTitle: !!s.title, // v59（40.2 第 2 點）background 補抓場次資訊（metaPollDue 'missing'）
       raidEndRevokedAt: s.raidEndRevokedAt ?? null }; // v53（34.2.1）擷取端據此撤銷本分頁的降落暫定結束
   }
 

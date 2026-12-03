@@ -1522,6 +1522,37 @@
     } finally { release && release(); self.fetch = self.__blockedFetch; await chrome.storage.local.remove('endBackfillStatsV59'); }
   });
 
+  test('v59（40.2 第 2 點）降落後的新場次沒有標題、也不知道開播時間 → background 立即抓 watch 頁補上（只補空欄位）；抓不到每 60 秒再試，最多 3 次', async () => {
+    await resetAll();
+    BG._simulateSwRestart();
+    const now = Date.now();
+    await DB.saveMessages({ videoId: V, source: 'live', stream: { isLive: true }, messages: [] });
+    let n = 0, ok = true;
+    const html = '<meta name="title" content="新場次標題"><meta itemprop="startDate" content="' + new Date(now - 3600e3).toISOString() + '"><script>var x={"liveBroadcastDetails":{"isLiveNow":true}}</script>';
+    self.fetch = async (u) => { if (String(u).includes('/watch?v=')) n++; return ok ? new Response(html, { status: 200 }) : new Response('', { status: 404 }); };
+    try {
+      const t0 = DB.pickStreamTimes(await DB.getStream(V));
+      eq([t0.hasTitle, t0.startedAt], [false, null]);
+      await BG.maybeRefetchMeta(V, t0, 'live');
+      eq(n, 1, '立即抓');
+      const s = await DB.getStream(V);
+      eq([s.title, s.startedAt != null], ['新場次標題', true], '補上標題與開播時間');
+      // 抓不到：每 60 秒最多 3 次
+      await resetAll();
+      BG._simulateSwRestart();
+      await DB.saveMessages({ videoId: V, source: 'live', stream: { isLive: true }, messages: [] });
+      ok = false; n = 0;
+      const t1 = DB.pickStreamTimes(await DB.getStream(V));
+      for (let k = 0; k < 5; k++) {
+        await BG.maybeRefetchMeta(V, t1, 'live');
+        if (BG._metaPoll.get(V)) BG._metaPoll.get(V).lastAt -= 61e3;
+      }
+      eq(n, 3 * 2, '最多 3 次（每次 omit＋include）');
+      // 已有標題與開播時間 → 不屬於 missing
+      eq(BG._metaPollDue('x', { startedAt: now - 60e3, isLive: true, hasTitle: true }, now).kind, 'live');
+    } finally { self.fetch = self.__blockedFetch; BG._simulateSwRestart(); }
+  });
+
   test('T6.6（38.5 第 1 點）直播中的 meta 重抓每 5 分鐘：SW 重新啟動（記憶體清空）後沿用 storage.session 的上次時間，不會每分鐘重抓；P4 帶 restored', async () => {
     await resetAll();
     const now = Date.now();
@@ -2075,6 +2106,18 @@
     eq(W.length, 1, '只開過一次');
     // 沒有降落的分頁導航 → 不開
     eq(await BG._maybeRaidPopout(99, 'https://www.youtube.com/watch?v=vidTARGET05'), null);
+    // v59（40.2 第 1 點）同一次導航連續觸發兩次（同時判斷）→ 只開一次
+    await send({ type: 'RAID_SEEN', videoId: 'vidRAIDorg4' }, { id: 'testextid', url: tab.url, tab });
+    const both = await Promise.all([BG._maybeRaidPopout(41, 'https://www.youtube.com/watch?v=vidTARGET06'), BG._maybeRaidPopout(41, 'https://www.youtube.com/watch?v=vidTARGET06&pp=1')]);
+    eq([both[0], both[1], W.length], ['opened', null, 2], '同時判斷只開一次');
+    // v59 已有開著的 live_chat 分頁（還沒登記 popoutTabs）→ 不開
+    const tabs0 = self.chrome.tabs._tabs.slice();
+    self.chrome.tabs._tabs.push({ id: 78, url: 'https://www.youtube.com/live_chat?is_popout=1&v=vidRAIDorg5' });
+    try {
+      await send({ type: 'RAID_SEEN', videoId: 'vidRAIDorg5' }, { id: 'testextid', url: tab.url, tab });
+      eq(await BG._maybeRaidPopout(41, 'https://www.youtube.com/watch?v=vidTARGET07'), 'has-popout-tab');
+      eq(W.length, 2);
+    } finally { self.chrome.tabs._tabs.length = 0; self.chrome.tabs._tabs.push(...tabs0); }
   });
   const C_POP = () => self.YTCAS_CONST.POPOUT_TABS_KEY;
 
