@@ -35,7 +35,7 @@
     // IndexedDB
     DB_NAME: 'ytcas-v3',
     // v56（T6.6，審查十一 38.5 第 2 點）擷取端的程式修訂號（＝規格版本）。P1 帶上它；沒有這欄＝分頁跑的是 v55 以前的程式（沒有重新注入）
-    CAPTURE_REV: 56,
+    CAPTURE_REV: 59, // v59：P7 own-temp-final、img-reject、srcset 後備
     DB_VERSION: 3, // v27/v28：capture_sessions、fp／aliasIds 索引、offsets、versions；v35：diag_log（F-20）（SPEC 4.1）
     // v3 匯出格式（F-11；v28 升為 2：versions／offsets／linkedVideos／captureSessions）
     EXPORT_FORMAT_VERSION: 2,

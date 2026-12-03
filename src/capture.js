@@ -32,7 +32,12 @@
   };
   // img 元素 → https 網址：先用屬性值（協定相對網址補 https:），不行再用瀏覽器已解析的 .src。
   // v43 以前是 `getAttribute('src') || img.src`：屬性是協定相對網址時不是空字串，不會改用 .src，接著被 httpsOnly 丟掉
-  const imgUrl = (img) => (img ? httpsOnly(img.getAttribute('src') || '') || httpsOnly(img.src || '') : '');
+  // v59（審查十一 40.2 超級貼圖破圖）src 取不到時改用 srcset 的第一個候選（只有 srcset 的 lazy 圖片）
+  const srcsetFirst = (img) => { const v = img.getAttribute('srcset') || ''; const m = /^\s*(\S+)/.exec(v); return m ? m[1].replace(/,$/, '') : ''; };
+  const imgUrl = (img) => (img ? httpsOnly(img.getAttribute('src') || '') || httpsOnly(img.src || '') || httpsOnly(srcsetFirst(img)) : '');
+  // 診斷：網址取自 src 還是 srcset、src 屬性的種類（空、data:、blob:、https、其他）
+  const imgAttrOf = (img) => (!img ? 'none' : httpsOnly(img.getAttribute('src') || '') || httpsOnly(img.src || '') ? 'src' : httpsOnly(srcsetFirst(img)) ? 'srcset' : 'none');
+  const srcKindOf = (img) => { const v = img ? (img.getAttribute('src') || '').trim() : ''; return !v ? 'empty' : /^data:/i.test(v) ? 'data' : /^blob:/i.test(v) ? 'blob' : /^(https:)?\/\//i.test(v) ? 'https' : 'other'; };
   const httpsOnlyUrl = httpsOnly; // T5.1：頭像補送用（同一規則）
 
   // v44（T5.3，審查十一 17.1）訊息中的連結：完整網址只在 href（顯示文字本來就會截斷）。
@@ -460,6 +465,26 @@
 
     // F-20：診斷探針回呼（content.js 只在記錄中轉送；這裡只組筆數、標籤、屬性名稱）
     const diag = (probe, kind, data) => { if (opts.onDiag) try { opts.onDiag(probe, kind, data); } catch (_) { /* ignore */ } };
+    // v59（審查十一 40.2）超級貼圖／禮物圖片：網址不在圖片白名單（顯示時會被擋）或 src 是空的（lazy）→ P7 img-reject。
+    // 只記網域（hostname）、元件標籤、img 的父元件標籤、網址取自 src 還是 srcset、src 的種類，不記完整網址。每種原因每場最多 P7_MAX_PER_TAG 次
+    function probeImg(el, img, field, url, when) {
+      if (!opts.onDiag) return;
+      let reason = '', host = null;
+      if (url) {
+        if (C.isAllowedImageUrl(url)) return;
+        reason = 'host';
+        try { host = new URL(url).hostname.slice(0, 100); } catch (_) { host = '(invalid)'; }
+      } else if (img) reason = 'empty';
+      else if (field === 'stickerSrc') reason = 'no-img'; // 禮物沒有圖片元件是正常的（純文字的禮物訊息）
+      else return;
+      const k = 'img:' + field + ':' + reason + ':' + (host || '');
+      const n = st.p7.get(k) || 0;
+      if (n >= C.DIAG.P7_MAX_PER_TAG) return;
+      st.p7.set(k, n + 1);
+      diag('P7', 'img-reject', { field, reason, host, when, tag: el ? el.tagName.toLowerCase() : null,
+        parent: img && img.parentElement ? img.parentElement.tagName.toLowerCase() : null,
+        attr: imgAttrOf(img), srcKind: srcKindOf(img), hasSrcset: !!(img && img.hasAttribute('srcset')) });
+    }
     function probeStructure(reason, el) {
       if (!opts.onDiag || !el) return;
       const tag = el.tagName.toLowerCase();
@@ -704,6 +729,8 @@
       st.stats.captured++;
       if (how && how !== 'observer') st.stats[how === 'backfill' ? 'backfillCaptured' : 'lateCaptured']++;
       if (!m.authorAvatar && m.type !== T.SYSTEM) watchAvatar(el, m);
+      if (m.type === T.SUPERSTICKER) probeImg(el, el.querySelector(S.chat.stickerImg), 'stickerSrc', m.stickerSrc, 'capture');
+      if (m.type === T.GIFT) probeImg(el, el.querySelector(S.chat.gift.image), 'giftImage', m.giftImage, 'capture');
       if (m.type === T.SUPERSTICKER && !m.stickerSrc) watchSticker(el, m);
       // v46（24.3）禮物圖片也是延遲設定 src：同一套補送（giftLate／giftMissing）
       if (m.type === T.GIFT && !m.giftImage) watchImg(el, m, S.chat.gift.image, 'giftImage', 'giftLate', 'giftMissing');
@@ -740,8 +767,30 @@
       const t = now() - C.OWN_REPLACE_WINDOW_MS;
       while (st.recent.length && (st.recent[0].at < t || st.recent.length > 400)) {
         const e = st.recent.shift();
-        if (isTempEntry(e) && !e.matched) st.stats.ownTempDropped++; // v52（33.8.3）暫時節點 90 秒內沒等到正式節點（兩筆都留著）
+        if (isTempEntry(e) && !e.matched) { st.stats.ownTempDropped++; probeTempFinal(e); } // v52（33.8.3）暫時節點 90 秒內沒等到正式節點（兩筆都留著）
       }
+    }
+    // v59（審查十一 40.2 第 3 點）實機：暫時節點 59 次都沒等到正式 id（merged 全 0、whileDetached 0）。
+    // 沒等到時記 P7 own-temp-final：節點最後的狀態（存活多久、是否還在頁面上、目前 id 的形狀、是否被移除／修剪、
+    // 同作者同內容的正式節點有沒有出現、是否已配對）。只有布林、毫秒、id 前 4 碼與長度，不含內容與名稱
+    function probeTempFinal(e) {
+      if (!opts.onDiag) return;
+      const n = st.p7.get('ownFinal') || 0;
+      if (n >= OWN_P7_MAX) return;
+      st.p7.set('ownFinal', n + 1);
+      const el = e.el;
+      const formal = st.recent.filter((x) => x !== e && x.key === e.key && !isTemp(x.id));
+      const curId = el && typeof el.id === 'string' ? el.id : '';
+      diag('P7', 'own-temp-final', {
+        ageMs: now() - e.at,
+        connected: !!(el && el.isConnected),
+        inItems: !!(el && st.items && st.items.contains(el)),
+        curId: idShape(curId), curTemp: isTemp(curId), idSame: curId === e.id,
+        removed: e.removedAt != null, head: e.head, trimmed: e.trimmed, reborn: e.reborn,
+        formalSeen: formal.length, formalMatched: formal.filter((x) => x.matched).length,
+        formalAfterMs: formal.length ? formal[0].at - e.at : null,
+        hidden: !!doc.hidden,
+      });
     }
     // 看得出是暫時節點的依據：'temp'／'removed'／'swap'；看不出 → ''
     function tempRule(e) {
@@ -886,11 +935,12 @@
         if (!u) return;
         finish();
         if (!el.isConnected || st.mode !== 'capturing' || vid !== st.videoId) return;
+        if (field !== 'authorAvatar') probeImg(el, img, field, u, 'late');
         st.stats[lateKey]++;
         enqueue(Object.assign({}, m, { [field]: u }));
       };
       const mo = new MutationObserver(check);
-      mo.observe(img, { attributes: true, attributeFilter: ['src'] });
+      mo.observe(img, { attributes: true, attributeFilter: ['src', 'srcset'] }); // v59：只有 srcset 的 lazy 圖片
       const timer = setTimeout(() => { if (!done) { st.stats[missKey]++; finish(); } }, AVATAR_WAIT_MS);
       check();
     }

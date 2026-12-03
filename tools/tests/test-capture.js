@@ -455,11 +455,18 @@
     await until(() => last('ChwK' + 'f'.repeat(36)), 3000);
     st = e.state().stats;
     eq(st.ownTempDropped, 1, '沒等到正式節點的暫時節點');
+    // v59（40.2 第 3 點）P7 own-temp-final：沒等到的暫時節點最後的狀態（不含內容）
+    const fin = recs.filter((x) => x.k === 'own-temp-final');
+    eq(fin.length, 1);
+    eq([fin[0].d.connected, fin[0].d.curTemp, fin[0].d.idSame, fin[0].d.removed, fin[0].d.formalSeen, fin[0].d.formalMatched, fin[0].d.curId],
+      [true, true, true, false, 1, 0, { p: 'CQrs', len: 27 }], '還在頁面、id 沒換、同內容的正式節點出現 1 次但沒配對（超過 30 秒）');
+    eq(fin[0].d.ageMs >= 90000 && fin[0].d.formalAfterMs === 35000, true, '存活時間、正式節點晚了 35 秒');
+    assert(!JSON.stringify(fin[0].d).includes('晚很久'), '不含內容');
     e.stop();
     const p1 = recs.filter((x) => x.p === 'P1').pop();
     eq([p1.d.own.tempStored, p1.d.own.tempDropped, p1.d.own.tempPending], [3, 1, 0]);
     eq([p1.d.own.tempAliased, p1.d.own.events.whileDetached], [2, 1], 'v54 P1 tempAliased／whileDetached');
-    eq([p1.d.rev, typeof p1.d.pageLoadedAt, p1.d.own.tempHidden], [56, 'number', 0], 'v56（38.5）P1 擷取端修訂、分頁載入時間、背景時的暫時 id');
+    eq([p1.d.rev, typeof p1.d.pageLoadedAt, p1.d.own.tempHidden], [59, 'number', 0], 'v56（38.5）P1 擷取端修訂、分頁載入時間、背景時的暫時 id');
   });
 
   test('T6.2（32.11）SC／超級貼圖的金額存原生完整文字（含幣別前綴）：HK$170.00、US$5.00、¥500、€5,00、NT$1,500.00', () => {
@@ -1569,6 +1576,47 @@
     el.querySelector('#sticker img').setAttribute('src', 'https://lh3.googleusercontent.com/late-stk=s96');
     await until(() => send.of(RT.SAVE_MESSAGES).flatMap((c) => c.msg.messages).some((x) => x.id === id && x.stickerSrc), 3000, '補送貼圖');
     eq(e.state().stats.stickerLate, 1);
+    e.stop();
+  });
+
+  test('v59（40.2 超級貼圖破圖）P7 img-reject：網址不在圖片白名單 → 只記網域、標籤、src／srcset；src 空（lazy）→ empty；只有 srcset 的圖片也取得到網址並延遲補送', async () => {
+    // 只有 srcset
+    let el = stickerMsg();
+    el.querySelector('#sticker img').removeAttribute('src');
+    el.querySelector('#sticker img').setAttribute('srcset', 'https://lh3.googleusercontent.com/ss-stk=s96 1x, https://lh3.googleusercontent.com/ss-stk=s192 2x');
+    let m = CAP.parseMessage(el, { source: 'live', now: NOW, startedAt: null });
+    eq(m.stickerSrc, 'https://lh3.googleusercontent.com/ss-stk=s96', 'srcset 的第一個候選');
+    const { items } = buildChat();
+    const send = mockSend();
+    const recs = [];
+    const e = engine({ send, onDiag: (p, k, d) => recs.push({ p, k, d }) });
+    e.start();
+    e.setInfo({ videoId: 'testVidStk2', startDate: NOW - 60000, channelHandle: '@ch' });
+    await until(() => send.of(RT.CAPTURE_START).length === 1, 2000, 'CAPTURE_START');
+    await sleep(50);
+    // 1. 不在白名單的網域
+    el = stickerMsg();
+    el.querySelector('#sticker img').setAttribute('src', 'https://new-cdn.example.net/path/secret-name.png?x=1');
+    items.append(el);
+    await until(() => recs.some((r) => r.k === 'img-reject' && r.d.reason === 'host'), 3000, 'host');
+    const h = recs.find((r) => r.k === 'img-reject' && r.d.reason === 'host').d;
+    eq([h.field, h.host, h.tag, h.attr, h.srcKind, h.when], ['stickerSrc', 'new-cdn.example.net', 'yt-live-chat-paid-sticker-renderer', 'src', 'https', 'capture']);
+    assert(!JSON.stringify(h).includes('secret-name'), '不含完整網址');
+    // 2. lazy：src 空 → empty；之後設 srcset → 補送
+    el = stickerMsg();
+    const id = el.id;
+    el.querySelector('#sticker img').removeAttribute('src');
+    items.append(el);
+    await until(() => recs.some((r) => r.k === 'img-reject' && r.d.reason === 'empty'), 3000, 'empty');
+    eq(recs.find((r) => r.k === 'img-reject' && r.d.reason === 'empty').d.srcKind, 'empty');
+    el.querySelector('#sticker img').setAttribute('srcset', 'https://yt3.ggpht.com/late-ss=s96 1x');
+    await until(() => send.of(RT.SAVE_MESSAGES).flatMap((c) => c.msg.messages).some((x) => x.id === id && x.stickerSrc === 'https://yt3.ggpht.com/late-ss=s96'), 3000, 'srcset 補送');
+    // 3. 允許的網域不記
+    const before = recs.filter((r) => r.k === 'img-reject').length;
+    el = stickerMsg(); el.querySelector('#sticker img').setAttribute('src', 'https://yt3.ggpht.com/ok=s96');
+    items.append(el);
+    await until(() => savedIds(send).includes(el.id), 3000);
+    eq(recs.filter((r) => r.k === 'img-reject').length, before, '白名單內不記');
     e.stop();
   });
 
