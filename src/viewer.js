@@ -1092,9 +1092,20 @@
     // 面板停在斷線那一刻。只用時間判斷（離線畫面的元件待實機確認）：直播中、播放器沒回報暫停、沒有 seek，
     // currentTime 超過 OFFLINE_STALL_MS 不前進 → 離線；之後前進超過 OFFLINE_RESUME_SEC → 恢復、清掉錨點重新取得。
     // 使用者暫停或跳轉 → 不是離線（倒轉模式照舊）
+    // v59（審查十一 40.2 第 4 點、40.3）實機：面板剛建立、或新頁面載入中（currentTime 0）時被判為離線，幾百毫秒後又恢復。
+    // 「8 秒不前進」改為在本面板看到播放器**真的開始播放**之後才開始計算：currentTime > 0、沒暫停、沒 seek，
+    // 且比上一次回報前進了。之前（載入中、面板建立時沿用的舊時間）一律不判斷。
+    // 限制：面板建立時直播已經斷線 → 恢復播放前不會顯示離線（顯示照舊）
     function trackOffline(seeked) {
       const P = C.PANEL, c = S.clock;
-      if (!c.live || !onAir()) { S.stall = null; if (S.offline) setOffline(false); return; }
+      if (!c.live || !onAir()) { S.stall = null; S.playSeen = false; S.playPrev = null; if (S.offline) setOffline(false); return; }
+      if (!S.playSeen) {
+        const p = S.playPrev;
+        S.playPrev = c.paused || seeked ? null : { t: c.currentTime };
+        if (p && !c.paused && !seeked && c.currentTime > 0 && c.currentTime > p.t) S.playSeen = true;
+        S.stall = null;
+        return;
+      }
       if (!S.stall || seeked || c.paused) {
         S.stall = { t: c.currentTime, since: c.at };
         if (S.offline && (seeked || c.paused)) setOffline(false);

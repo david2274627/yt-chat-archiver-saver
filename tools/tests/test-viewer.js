@@ -764,6 +764,30 @@
     } finally { chrome.runtime.sendMessage = realSend; await chrome.storage.local.remove(self.YTCAS_CONST.DIAG.STATE_KEY); }
   });
 
+  test('v59（40.2 第 4 點、40.3）載入期間不判離線：currentTime 0（載入中）、面板建立時沿用的舊時間 → 不判；播放器真的開始播放（currentTime > 0 且前進）後才開始計算 8 秒', async () => {
+    await resetDb();
+    const VF = 'vidOFFLINE2';
+    const now = Date.now();
+    await put({ videoId: VF, title: 'F2', isLive: true, startedAt: now - 86400e3, lastMessageAt: now, messageCount: 1, versions: [], linkedVideos: [] },
+      [mk({ id: 'of2-0', videoId: VF, timestampAbs: now - 5e3, videoOffsetSec: 50000 })]);
+    await DB.close();
+    const c = V.mount(host, { embed: true, videoId: VF });
+    await c.ready; await frame();
+    let t = now;
+    const clk = (ct, dt, o) => { t += dt; c._onClock(Object.assign({ currentTime: ct, paused: false, duration: null, seekStart: 3000, seekEnd: 13486, live: true, at: t, seeks: 0, liveHead: false, badge: 'behind' }, o)); };
+    // 1. 新頁面載入中：currentTime 0 持續 12 秒
+    for (let k = 0; k < 48; k++) clk(0, 250);
+    eq(!!c.state.offline, false, 'currentTime 0：不判離線');
+    // 2. 面板建立時沿用舊時間：第一筆的 at 很舊、之後時間沒前進
+    clk(4432.6, 0, { at: t - 20000 });
+    for (let k = 0; k < 4; k++) clk(4432.6, 250);
+    eq(!!c.state.offline, false, '舊時間：不判離線');
+    // 3. 開始播放後停住 8 秒 → 離線
+    for (let k = 1; k <= 4; k++) clk(4432.6 + k, 1000, { liveHead: true, badge: 'class' });
+    for (let k = 0; k < 40; k++) clk(4436.6, 250);
+    eq(c.state.offline, true, '開始播放後停住：離線');
+  });
+
   // ================================================================ T5.4（審查十一 20.2）直播牆上時間錨點
   test('T5.4 直播牆上時間錨點（20.2）：seekEnd 停住時倒轉 1／2／3 分鐘都對齊；「藍框提早／延後」、+ 往較新、依頻道記住；本頁沒量過錨點 → 提示先回到最新；P10', async () => {
     await resetDb();
