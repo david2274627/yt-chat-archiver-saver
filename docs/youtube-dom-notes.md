@@ -177,7 +177,11 @@ yt-live-chat-renderer
      - 14:21:47：屬性拿掉，`#action-panel` 回到 0／0，子元素沒有尺寸。所以動作面板那種只出現約 1 秒，之後回到置頂列的收合狀態。
      - 那一刻的 `zone-structure`（`closed`，`bottomZoneHeight 108`）沒有 `#action-panel`，是因為它已經是 0，**量測沒有算錯**。當時面板是關著的（14:21:40 關閉）。
      - 32.6 待機室那次完整露出的投票卡，應該也是這一種。
-  - **點開時原地展開（待實機確認，審查十一 38.1、38.2）**：
+  - **點開時原地展開（已驗證，2026-12-11，Chrome 158；審查十一 42.3，`xiiH…`）**：
+    - 點開時 `yt-live-chat-poll-renderer`（屬性 `in-banner`、`is-transitioning-collapse`）在**置頂列內原地展開**，不是搬到 `#action-panel`。外層 `yt-live-chat-banner-renderer` 從 130 逐格長到 142px（頂端 403 → 391，往上長），`#collapse-container` 56px。
+    - 面板讓出整個展開的投票：`bottomZoneHeight 203`（可見元素含 `poll-banner 142@391`）；收合後回到 `40@493`、`bottomZoneHeight 101`。
+    - v60：P7 `expand`／`collapse` 改為一段連續變化只記「開始」與「停止（300ms 不再變化）」兩筆（這次 10 筆額度被一次展開動畫的逐格變化用完）。
+    - 以下是驗證前的紀錄：
     - 2026-11-26 15:58:41～42 又錄到一次「載入時在 `#action-panel` 展開（202@335）→ 約 1 秒後 YouTube 拿掉 `has-action-panel-renderer`、收回置頂列（40@493）」，看起來是 YouTube 自己的行為。
     - 使用者點開收合列時**沒有出現** `has-action-panel-renderer`，推測投票在置頂列裡原地展開：`#collapse-container` 從 0 長高、`yt-live-chat-poll-renderer` 變高，外層 `banner-renderer` 是否跟著變高、內容是往上或往下長都未知。
     - 無痕視窗（沒有本套件）點開可以展開並維持。

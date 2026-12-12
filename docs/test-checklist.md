@@ -287,7 +287,7 @@
 | T6.6 自動 (38.2) | 置頂列投票原地展開（外層 40px、內層往上長）→ 讓出空間 → 收合恢復；P7 展開／收合各一筆（`test-chat-input.html`） | ✅ | 2026-11-30 |
 | T6.6 自動 (38.4) | 直播離線 → tail、提示、不取樣；恢復 → 重新取得錨點；倒轉照常；暫停不是離線；P4 `live-offline`（`test-viewer.html`） | ✅ | 2026-11-30 |
 | T6.6 自動 (38.5) | SW 重新啟動後 meta 重抓仍每 5 分鐘（`test-db.html`）；P1 `rev`／`pageLoadedAt`／`tempHidden`（`test-capture.html`） | ✅ | 2026-11-30 |
-| T6.6 實機【任何直播】投票卡點開（原地展開）時面板讓出空間；P7 `poll-structure` 的 `expand`／`collapse` | ⬜ | |
+| T6.6 實機【任何直播】投票卡點開（原地展開）時面板讓出空間；P7 `poll-structure` 的 `expand`／`collapse` | ✅ | 2026-12-11（42.3：展開 142px、bottomZoneHeight 203、收合回到 101） |
 | T6.6 實機【任何直播】主播斷線時面板顯示最新、提示「主播連線中斷」；恢復後回到正常（P4 `live-offline`、P10） | ⬜ | |
 | T6.6 實機【任何直播】P4 `meta-refetch` 直播中約每 5 分鐘一次（`restored`） | ✅ | 2026-12-04（審查十一 41）（約 5 分鐘、`restored`） |
 | T7-a 自動 (AC) | 刪 1 場、批次刪 3 場後 DB 與清單一致；匯出 → 刪除 → 匯入一致；同一檔案匯入兩次不重複；0 則篩選；前 4 碼搜尋；先匯出再刪除；多場合併一檔；檔名被改寫時的後備（`test-sessions.html`）；`noPick`、`STREAMS_CHANGED`、「確認中」3 小時（`test-viewer.html`） | ✅ | 2026-11-30 |
@@ -301,12 +301,16 @@
 | T7-a.1 實機【不限】先匯出再刪除：在下載對話框按取消 → 不刪除 | ✅ | 2026-12-04（審查十一 41） |
 | T7-a.1 實機【不限】「全部匯出」的檔案匯入預覽（大小、耗時） | ✅ | 2026-12-04（審查十一 41）；143 MB、預覽 15 秒 |
 | v59 自動 (40～40.3) | 補抓結束時間在抓取前記時間、`endBackfillStats`；降落彈出視窗同時判斷只開一次、已有 `live_chat` 分頁不開；新場次沒有標題／開播時間時立即補抓、最多 3 次（`test-db.html`）；P7 `own-temp-final`、`img-reject`、`srcset` 後備（`test-capture.html`）；載入中不判離線（`test-viewer.html`） | ✅ | 2026-12-04 |
-| v59 實機【不限】SW Console `await YTCAS_BG.endBackfillStats()`：`total`、`held`／`due` 合理；連開兩次後台，`total.requests` 不再增加 | ⬜ | |
-| v59 實機【任何直播】重新整理 watch 頁或新開分頁：載入期間沒有 P4 `live-offline true` | ⬜ | |
+| v59 實機【不限】SW Console `await YTCAS_BG.endBackfillStats()`：`total`、`held`／`due` 合理；連開兩次後台，`total.requests` 不再增加 | ✅ | 2026-12-12（42.5：requests 4、checked 10、ended 8、live 2） |
+| v59 實機【任何直播】重新整理 watch 頁或新開分頁：載入期間沒有 P4 `live-offline true` | ✅ | 2026-12-12（42.4） |
 | v59 實機【大量訊息】超級貼圖：P7 `img-reject` 的 `host`／`reason`（有出現就回報網域） | ⬜ | |
-| v59 實機【任何直播】自己送出幾則：P7 `own-temp-final`（若有沒等到的） | ⬜ | |
+| v59 實機【任何直播】自己送出幾則：P7 `own-temp-final`（若有沒等到的） | ✅ | 2026-12-12（42.4：本機回顯沒換 id，見 T6-c 之後的重播合併） |
 | v59 實機【任何直播】（有機會時）降落出去：P4 `raid-popout` 的結果；新場次 P4 `meta-refetch` `kind: missing` | ⬜ | |
 | v59 實機【任何直播】（有機會時）主播斷線時**不要重新整理**，等直播自己恢復：P4 `live-offline false` 與錨點重新採用（P10）；開 P9 看記憶體 | ⬜ | |
+| v60 自動 (42～42.5) | `imageHosts()` 只有網域與筆數（`test-db.html`）；頭像額度用完時超級貼圖仍延遲補送、P1 `stickerLate`（`test-capture.html`）；`viewerRedirect`（`test-viewer.html`）；投票展開／收合只記開始與停止、面板隱藏時也通過（`test-chat-input.html`） | ✅ | 2026-12-12 |
+| v60 實機【不限】SW Console `await YTCAS_BG.imageHosts()`：貼 `notAllowed`、`emptySticker` | ⬜ | |
+| v60 實機【不限】開舊網址 `src/viewer.html?v=…` → 自動變成後台（有側欄） | ⬜ | |
+| v60 實機【任何直播】投票卡點開再收合（P7）：`poll-structure` 有 `expand` 與 `collapse` 各 `start`／`end` | ⬜ | |
 
 ## UI 設計（SPEC 第 10 節）
 | 項目 | 狀態 | 備註 |

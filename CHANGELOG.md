@@ -281,6 +281,18 @@
   - P7 `own-temp-final`、`img-reject`、`srcset` 後備、`CAPTURE_REV` 59（40.2 第 3 點、超級貼圖，commit `dc836d9`）。
   - SPEC v59、CHANGELOG、測試清單（T7-a／T7-a.1 實測通過）、dom-notes、報告（本段落所在的 commit）。
 
+- v60／v59 小修審查（`docs/review-2026-11-17.md` 第 42～42.5 節；報告為 `docs/reports/2026-11-30-t7a-backend.md` 的「v60」一節）：
+  - 審查十一第 42～42.5 節、診斷摘要 2026-12-11（commit `1c8f58d`）。
+  - `viewer.html` 以頂層頁面開啟時導向 `backend.html`（42.5，commit `6ca0ba3`）。
+  - P7 投票展開／收合只記開始與停止、scan 也比對大小，`test-chat-input` 不再依賴 ResizeObserver（42 第 1 點、42.3，commit `744230e`）。
+  - `imageHosts()`、超級貼圖／禮物延遲補送的獨立額度、`CAPTURE_REV` 60（42.1，commit `44b54c2`）。
+  - SPEC v60、CHANGELOG、測試清單、dom-notes 2.11、報告（本段落所在的 commit）。
+
+### 規格 v60（2026-12-12，v59 小修審查）
+- 第 7 節安全：`imageHosts()`；延遲補送的額度。
+- 6.8：P7 `expand`／`collapse` 的 `phase`；原地展開已驗證。
+- 第 8 節 T7-a：`viewer.html` 頂層開啟時導向 `backend.html`。
+
 ### 規格 v59（2026-12-04，T7-a.1 小修）
 - F-14：頁面覆蓋標題會跟著主播改標題更新（斷線重接分組的副作用）；`metaPollDue` 的 `missing`（P4 `meta-refetch` `tries`／`hadTitle`／`gotTitle`）。
 - F-08：直播離線的「8 秒不前進」在播放器真的開始播放後才計算。
