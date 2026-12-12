@@ -208,7 +208,7 @@
         viewerUrl: (vid) => viewerBase + '?embed=1&host=popout&v=' + encodeURIComponent(vid), extOrigin: 'chrome-extension://' + myRuntime.id,
         onLog: (reason, data) => {
           if (['panel-open', 'panel-close', 'panel-pause', 'panel-resume'].includes(reason)) console.info('[ytcas] 彈出視窗優化面板：' + reason, data);
-          dlog('P6', 'popout-panel-' + reason, data, { source, videoId: urlVid });
+          dlog('P6', 'popout-' + reason, data, { source, videoId: urlVid }); // popout-panel-open／-close／-pause／-resume、popout-layout
         },
         onZoneLog: (kind, data) => { if (diagOn('P7')) dlog('P7', kind, data, { source, videoId: urlVid }); },
         onState: (s) => { if (hb) hb.setState(s); } });
