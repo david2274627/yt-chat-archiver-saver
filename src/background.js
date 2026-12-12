@@ -834,6 +834,20 @@ async function retryFailedChannels(opts) {
 
 // T4.1（審查十一 2.2）頭像網址網域分布：console.table(await YTCAS_BG.avatarHosts())（類型 × 網域 → 筆數，不含網址）
 const avatarHosts = () => DB.avatarHostStats();
+// v60（審查十一 42.1）超級貼圖破圖：await YTCAS_BG.imageHosts()（SW Console）。
+// 依類型 × 欄位統計已存的圖片網址網域：筆數、空字串筆數、不在白名單的網域（notAllowed）。只有網域與筆數，不含網址與內容。
+// emptySticker：stickerSrc 是空字串的超級貼圖（擷取當下沒取到網址＝lazy 載入，延遲補送與 srcset 後備都沒補到）的場次（4 碼）
+async function imageHosts() {
+  const r = await DB.imageHostStats();
+  const notAllowed = {};
+  for (const [type, fields] of Object.entries(r.byType)) {
+    for (const [field, b] of Object.entries(fields)) {
+      b.notAllowed = Object.keys(b.hosts).filter((h) => !C.isAllowedImageUrl('https://' + h + '/'));
+      for (const h of b.notAllowed) { const k = type + '.' + field; (notAllowed[k] || (notAllowed[k] = {}))[h] = b.hosts[h]; }
+    }
+  }
+  return { notAllowed, emptySticker: r.emptySticker, byType: r.byType };
+}
 
 // T3.6 欄位完整度（SW Console）：console.table(await YTCAS_BG.fieldStats())；預設只算 T3 部署後收錄的。
 // 可指定 { videoId, since }。只回傳筆數，不含任何訊息內容
@@ -1833,4 +1847,4 @@ onWake();
 
 // 測試頁使用（Service Worker 中無副作用）
 self.YTCAS_BG = { handlers, capturePolicy, enqueueHandles, parseChannelHtml, parseWatchHtml, fetchStreamMeta, kickQueue,
-  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, _simulateSwRestart: () => { metaPoll.clear(); metaPollLoaded = null; metaPollRestored = false; }, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, endBackfillStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };
+  autoMigrateLegacy, readQueue, readPopout, maybeRefetchMeta, pollOpenStreams, findStaleTabs, reinjectYouTubeTabs, reconnectStaleTabs, _setWakeChecked: (v) => { wakeChecked = !!v; }, _metaPoll: metaPoll, _metaPollDue: metaPollDue, _simulateSwRestart: () => { metaPoll.clear(); metaPollLoaded = null; metaPollRestored = false; }, onPopoutTabRemoved, cleanupJunkSystem, dedupePinned, avatarHosts, imageHosts, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, giftStructures, fixPhases, streamTimes, findStream, systemTags: () => DB.systemTagStats(), channelStats, endBackfillStats, channelInfo, prioritizeHandles, streamCompare, fixRaidLeak, fixStreamMeta, fixRaidEnds, setRaidAutoPopout, _maybeRaidPopout: maybeRaidPopout, scTiers, _parseAmount: parseAmount, _orderQueue: orderQueue, _netBackoffMs: netBackoffMs, _isNetError: isNetError, _resetChStats: () => { Object.assign(chStats, { netErrors: 0, netErrorTimes: [], doneTimes: [], consecutiveNet: 0, pauseUntil: 0 }); }, sourceStats, retryFailedChannels, isJunkTag, reclassifySystem, fieldStats, recomputeStream, diag, _inflight: inflight };

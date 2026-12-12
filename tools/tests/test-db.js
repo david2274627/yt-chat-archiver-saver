@@ -348,6 +348,26 @@
     eq(s.text, { 'yt4.ggpht.com': 2, '(none)': 1 });
   });
 
+  test('v60（42.1）imageHosts：類型 × 欄位的圖片網域、空字串筆數、不在白名單的網域；空的超級貼圖記場次 4 碼與 alt；不含完整網址與內容', async () => {
+    await resetAll();
+    await DB.saveMessages({ videoId: V, source: 'live', messages: [
+      msg({ type: 'supersticker', amount: '$1', stickerSrc: 'https://new-cdn.example.net/secret-path.png', authorAvatar: 'https://yt4.ggpht.com/a' }),
+      msg({ type: 'supersticker', amount: '$2', stickerSrc: 'https://lh3.googleusercontent.com/ok', authorAvatar: 'https://yt4.ggpht.com/b' }),
+      msg({ type: 'supersticker', amount: '$3', stickerSrc: '', stickerAlt: '秘密貼圖名' }),
+      msg({ type: 'gift', giftImage: 'https://www.youtube.com/g.png' }),
+      msg({ runs: [{ text: '內容文字' }, { emoji: { alt: ':x:', src: 'https://fonts.gstatic.com/e.png' } }], authorAvatar: 'https://yt4.ggpht.com/c' }),
+    ] });
+    const r = await BG.imageHosts();
+    const st = r.byType.supersticker.stickerSrc;
+    eq([st.total, st.empty, st.hosts['new-cdn.example.net'], st.notAllowed], [3, 1, 1, ['new-cdn.example.net']]);
+    eq(r.notAllowed, { 'supersticker.stickerSrc': { 'new-cdn.example.net': 1 } }, '只有不在白名單的那個');
+    eq([r.emptySticker.count, r.emptySticker.withAlt, r.emptySticker.byStream[V.slice(0, 4)]], [1, 1, 1]);
+    eq(r.byType.gift.giftImage.hosts, { 'www.youtube.com': 1 });
+    eq(r.byType.text.emoji.hosts, { 'fonts.gstatic.com': 1 });
+    const js = JSON.stringify(r);
+    assert(!/secret-path|秘密貼圖名|內容文字|https:/.test(js), '不含網址與內容');
+  });
+
   test('F-11：v2.6.0 匯出 JSON 匯入；格式錯誤時不寫入任何資料', async () => {
     await resetAll();
     const legacy = { videoId: V, streamMeta: { videoId: V, title: '舊匯出', streamStartEpochMs: 1000 }, pinnedMessages: [],

@@ -466,7 +466,7 @@
     const p1 = recs.filter((x) => x.p === 'P1').pop();
     eq([p1.d.own.tempStored, p1.d.own.tempDropped, p1.d.own.tempPending], [3, 1, 0]);
     eq([p1.d.own.tempAliased, p1.d.own.events.whileDetached], [2, 1], 'v54 P1 tempAliased／whileDetached');
-    eq([p1.d.rev, typeof p1.d.pageLoadedAt, p1.d.own.tempHidden], [59, 'number', 0], 'v56（38.5）P1 擷取端修訂、分頁載入時間、背景時的暫時 id');
+    eq([p1.d.rev, typeof p1.d.pageLoadedAt, p1.d.own.tempHidden], [60, 'number', 0], 'v56（38.5）P1 擷取端修訂、分頁載入時間、背景時的暫時 id');
   });
 
   test('T6.2（32.11）SC／超級貼圖的金額存原生完整文字（含幣別前綴）：HK$170.00、US$5.00、¥500、€5,00、NT$1,500.00', () => {
@@ -1618,6 +1618,29 @@
     await until(() => savedIds(send).includes(el.id), 3000);
     eq(recs.filter((r) => r.k === 'img-reject').length, before, '白名單內不記');
     e.stop();
+  });
+
+  test('v60（42.1）超級貼圖的延遲補送有自己的額度：60 則頭像都在等（額度用完）時，貼圖仍會被監看並補送；P1 stickerLate', async () => {
+    const { items } = buildChat();
+    const send = mockSend();
+    const recs = [];
+    const e = engine({ send, onDiag: (p, k, d) => recs.push({ p, k, d }) });
+    e.start();
+    e.setInfo({ videoId: 'testVidStk3', startDate: NOW - 60000, channelHandle: '@ch' });
+    await until(() => send.of(RT.CAPTURE_START).length === 1, 2000, 'CAPTURE_START');
+    await sleep(50);
+    for (let i = 0; i < 65; i++) { const t = textMsg(); t.querySelector('#author-photo img').removeAttribute('src'); items.append(t); }
+    const el = stickerMsg();
+    const id = el.id;
+    el.querySelector('#sticker img').removeAttribute('src');
+    items.append(el);
+    await until(() => savedIds(send).includes(id), 3000, '先送出');
+    el.querySelector('#sticker img').setAttribute('src', 'https://lh3.googleusercontent.com/budget=s96');
+    await until(() => send.of(RT.SAVE_MESSAGES).flatMap((c) => c.msg.messages).some((x) => x.id === id && x.stickerSrc), 3000, '補送貼圖');
+    eq(e.state().stats.stickerLate, 1);
+    e.stop();
+    const p1 = recs.filter((x) => x.p === 'P1').pop();
+    eq([p1.d.stickerLate, typeof p1.d.stickerMissing], [1, 'number'], 'P1');
   });
 
   // v50（T6.1，審查十一 30.5）自己送出的訊息：暫時節點 → 正式節点（模擬結構；YouTube 實際的替換方式待實機確認，dom-notes 2.9）

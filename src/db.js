@@ -1585,6 +1585,47 @@
     return out;
   }
 
+  // v60（審查十一 42.1）已存訊息的圖片網址網域：類型 → 欄位（stickerSrc／giftImage／authorAvatar／emoji）→
+  // { total, empty, hosts: { 網域: 筆數 } }；空字串的超級貼圖另記場次（4 碼）與有沒有 alt。只有網域與筆數，不含網址與內容
+  async function imageHostStats() {
+    const db = await open();
+    const out = {};
+    const bump = (type, field, url) => {
+      const t = out[type] || (out[type] = {});
+      const b = t[field] || (t[field] = { total: 0, empty: 0, hosts: {} });
+      b.total++;
+      if (typeof url !== 'string' || !url) { b.empty++; return; }
+      let host = '(invalid)';
+      try { host = new URL(url).hostname.slice(0, 100); } catch (_) { /* ignore */ }
+      b.hosts[host] = (b.hosts[host] || 0) + 1;
+    };
+    const emptySticker = { count: 0, withAlt: 0, byStream: {} };
+    await new Promise((res, rej) => {
+      const r = db.transaction('messages').objectStore('messages').openCursor();
+      r.onerror = () => rej(r.error);
+      r.onsuccess = () => {
+        const cur = r.result;
+        if (!cur) return res();
+        const m = cur.value;
+        const type = m.type || '(none)';
+        if (type === T.SUPERSTICKER) {
+          bump(type, 'stickerSrc', m.stickerSrc);
+          if (!m.stickerSrc) {
+            emptySticker.count++;
+            if (m.stickerAlt) emptySticker.withAlt++;
+            const v = String(m.videoId || '').slice(0, 4);
+            emptySticker.byStream[v] = (emptySticker.byStream[v] || 0) + 1;
+          }
+        }
+        if (type === T.GIFT) bump(type, 'giftImage', m.giftImage);
+        if (type !== T.SYSTEM) bump(type, 'authorAvatar', m.authorAvatar);
+        for (const run of Array.isArray(m.runs) ? m.runs : []) if (run && run.emoji) bump(type, 'emoji', run.emoji.src);
+        cur.continue();
+      };
+    });
+    return { byType: out, emptySticker };
+  }
+
   async function countAll() {
     const db = await open();
     const t = db.transaction(['streams', 'messages', 'pinned_messages', 'capture_sessions', 'channels']);
@@ -2330,7 +2371,7 @@
     getStream, listStreams, queryMessages, queryMessagesFromOffset, countMessages, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, moveMessages, deleteMessagesIn, updateStream, revokeRaidEnd, queryPinned, countAll, storageSummary, dedupePinnedStore, avatarHostStats,
     resetStream, deleteStreams, reclassifySystem,
     setVersionLabel, linkVideo, unlinkVideo,
-    getChannel, getChannels, putChannel, putChannelIfNewer, channelStats,
+    getChannel, getChannels, putChannel, putChannelIfNewer, channelStats, imageHostStats,
     exportData, importData, parseImport, migrateLegacy,
     // 純函式（測試用）
     util: { hash, normText, makeFp, fallbackId, normalizeIncoming, mergeMessage, resolveVersion, mergeIntervals, coverage,

@@ -918,17 +918,22 @@
     // 監看該 img 的 src 最多 10 秒，取得 https 網址就送出同一則訊息的補充（background 依 F-14「只補空欄位」合併）。
     // 節點在這之前被修剪或逾時就放棄；同時監看的數量有上限
     const AVATAR_WAIT_MS = 10000, AVATAR_MAX_WATCH = 60;
-    let avatarWatch = 0;
+    // v60（審查十一 42.1）超級貼圖／禮物圖片另用自己的額度與較長的等待：v59 以前與頭像共用 60 個額度，
+    // 大型直播時頭像會把額度用完 → 貼圖完全沒被監看，存成空字串。付費／禮物的數量少，額度 20、等 30 秒
+    const PAID_WAIT_MS = 30000, PAID_MAX_WATCH = 20;
+    let avatarWatch = 0, paidWatch = 0;
     // v44（17.2）貼圖（stickerSrc）也走同一套延遲載入補送，統計 stickerLate／stickerMissing
     function watchAvatar(el, m) { watchImg(el, m, S.chat.author.photo, 'authorAvatar', 'avatarLate', 'avatarMissing'); }
     function watchSticker(el, m) { watchImg(el, m, S.chat.stickerImg, 'stickerSrc', 'stickerLate', 'stickerMissing'); }
     function watchImg(el, m, sel, field, lateKey, missKey) {
       const img = el.querySelector(sel);
-      if (!img || avatarWatch >= AVATAR_MAX_WATCH || typeof MutationObserver === 'undefined') return;
-      avatarWatch++;
+      const paid = field !== 'authorAvatar';
+      if (!img || typeof MutationObserver === 'undefined') return;
+      if (paid ? paidWatch >= PAID_MAX_WATCH : avatarWatch >= AVATAR_MAX_WATCH) { if (paid) st.stats[missKey]++; return; }
+      if (paid) paidWatch++; else avatarWatch++;
       const vid = st.videoId; // 擷取時的場次（訊息物件本身不一定帶 videoId）
       let done = false;
-      const finish = () => { if (done) return; done = true; avatarWatch--; mo.disconnect(); clearTimeout(timer); };
+      const finish = () => { if (done) return; done = true; if (paid) paidWatch--; else avatarWatch--; mo.disconnect(); clearTimeout(timer); };
       const check = () => {
         if (done) return;
         const u = imgUrl(img);
@@ -941,7 +946,7 @@
       };
       const mo = new MutationObserver(check);
       mo.observe(img, { attributes: true, attributeFilter: ['src', 'srcset'] }); // v59：只有 srcset 的 lazy 圖片
-      const timer = setTimeout(() => { if (!done) { st.stats[missKey]++; finish(); } }, AVATAR_WAIT_MS);
+      const timer = setTimeout(() => { if (!done) { st.stats[missKey]++; finish(); } }, paid ? PAID_WAIT_MS : AVATAR_WAIT_MS);
       check();
     }
 
@@ -1307,7 +1312,7 @@
         // clockAmbiguous＝依順序重建後早於擷取超過 24 小時（日期可能不準）
         clockFuture: s.clockFuture, clockAmbiguous: s.clockAmbiguous,
         hidden: { captured: s.hiddenCaptured, batches: s.hiddenBatches, bulk: s.hiddenBulk, bulkMsgs: s.hiddenBulkMsgs, batchMax: s.hiddenBatchMax },
-        giftLate: s.giftLate, giftMissing: s.giftMissing,
+        giftLate: s.giftLate, giftMissing: s.giftMissing, stickerLate: s.stickerLate, stickerMissing: s.stickerMissing, // v60（42.1）超級貼圖的延遲補送
         // v48（28.1）itemsSwaps：YouTube 換掉 #items 的次數（重新掛上並回溯擷取）；itemsStaleHeals：統計當下發現沒掛在目前列表、立即重新掛上的次數
         itemsSwaps: s.itemsSwaps, itemsStaleHeals: s.itemsStaleHeals,
         // v50（T6.1，30.5）自己送出的訊息：tempSeen＝看到暫時 id、replaced＝新節點配對、inPlace＝原地改 id、late＝事後配對、
