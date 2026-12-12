@@ -366,6 +366,8 @@ yt-live-chat-renderer
   - P1：`HcbO…` 彈出視窗來源 `captured 158`、`added 16`、`idMerged 143`，與主分頁同場去重正常；F-12 `switched`。
   - F-12 從「重點」切到「即時」時列表被換掉：同一則訊息以**同一個 id** 重新出現（`dupCaptured 63`）。id 不同的同人同內容是不同的訊息（審查十一 35.3 第 2 點，v54 swap 合併的條件）。
 
+- **（v61，T6-c）彈出視窗的優化面板：待實機確認**（`docs/poc-popout-panel.md` 第 4 節）：body 是否捲動、頂部列高度（`#ticker` 是否在頂部列下方而被面板蓋住）、`<html>` 是否有 `dark` 屬性、表符選單與 `$` 在彈出視窗中的位置、studio 彈出視窗的 `ancestorOrigins`。
+
 ## 4. 診斷腳本
 - `docs/poc-clip-path.md` 附錄：PoC 內建 `Alt+Shift+D`；chat frame 結構腳本；top frame 版面腳本；輸入區腳本。
 - 注意：chat frame 內 DevTools 的 `copy()` 被覆蓋，腳本須 `console.log` 後 `try { copy(s) } catch {}`；輸出只含標籤、id、屬性名、尺寸，不含訊息文字。

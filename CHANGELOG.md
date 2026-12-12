@@ -288,6 +288,15 @@
   - `imageHosts()`、超級貼圖／禮物延遲補送的獨立額度、`CAPTURE_REV` 60（42.1，commit `44b54c2`）。
   - SPEC v60、CHANGELOG、測試清單、dom-notes 2.11、報告（本段落所在的 commit）。
 
+- T6-c 彈出視窗的優化面板 PoC（審查十一第 42 節第 2 點；報告 `docs/reports/2026-12-12-t6c-popout-panel.md`）：
+  - 面板覆蓋 `#item-list` 範圍、底部互動區不覆蓋、頂部列保留；viewer `host=popout`、父頁 origin 依 `ancestorOrigins`；`CAPTURE_REV` 61（commit `fe6d2a7`）。
+  - P6 紀錄名稱（commit `740e9e3`）。
+  - SPEC v61、`docs/poc-popout-panel.md`、CHANGELOG、測試清單、dom-notes 5.4、報告（本段落所在的 commit）。
+
+### 規格 v61（2026-12-12，T6-c）
+- F-19 第 6 點：彈出視窗的優化面板 PoC（位置、退讓、開關、`host=popout`、studio 的父頁 origin、`web_accessible_resources`）。
+- 第 8 節 T6-c：PoC 完成、驗收項目加上 `$`／表符選單／投票卡。
+
 ### 規格 v60（2026-12-12，v59 小修審查）
 - 第 7 節安全：`imageHosts()`；延遲補送的額度。
 - 6.8：P7 `expand`／`collapse` 的 `phase`；原地展開已驗證。

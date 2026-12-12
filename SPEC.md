@@ -2,7 +2,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 規格版本 | **v60**（前版：v59；原始交接文件 v18 見 `docs/handover-v18.md`） |
+| 規格版本 | **v61**（前版：v60；原始交接文件 v18 見 `docs/handover-v18.md`） |
 | 目標套件版本 | **3.0.0**（全新重寫；前版 2.6.0 不沿用程式碼） |
 | 開發方式 | **本機 Claude Code**，於使用者電腦的 Chrome 實測 |
 | 目標環境 | Google Chrome 桌面版，Manifest V3 |
@@ -60,6 +60,7 @@
 - **v58 調整**（`docs/review-2026-11-17.md` 第 39 節，T7-a.1）：「先匯出再刪除」只在下載完成才刪；匯入預覽在後台頁計算、寫入分批；沒有結束時間的舊場次補抓結束時間、抓不到標「狀態不明」（`REFRESH_ENDED`、`CORE.staleLive`）；頁面 microdata 已確認（`metaVerified`）時標題與頻道以頁面為準覆蓋（F-14）；`fixStreamMeta` 的 include 重試與 `{ all: true }`；後台捲軸一直顯示。
 - **v59 調整**（`docs/review-2026-11-17.md` 第 40、41 節，T7-a.1 小修）：舊場次補抓結束時間在抓取前就記下抓取時間、`endBackfillStats()`；頁面覆蓋標題的副作用（主播改標題）記入 F-14；降落自動開彈出視窗的判斷依序執行並查已開的 `live_chat` 分頁（P4 `raid-popout`）；降落後的新場次沒有標題或開播時間時 background 立即補抓（`metaPollDue` 的 `missing`）；暫時節點沒等到正式 id 時記 P7 `own-temp-final`；超級貼圖／禮物圖片 P7 `img-reject`、`srcset` 後備；直播離線的「8 秒不前進」在播放器真的開始播放後才計算；T8 記憶體對照加入「主播斷線期間」。
 - **v60 調整**（`docs/review-2026-11-17.md` 第 42～42.5 節，v59 小修審查）：`imageHosts()`（已存圖片的網域統計）；超級貼圖／禮物圖片的延遲補送改用自己的額度與 30 秒等待；`viewer.html` 以頂層頁面開啟時導向 `backend.html`；P7 投票展開／收合只記開始與停止；38.1／38.2 投票原地展開已驗證。
+- **v61 調整**（`docs/review-2026-11-17.md` 第 42 節第 2 點，T6-c）：**彈出視窗的優化面板**（F-19 第 6 點）PoC：面板覆蓋 `#item-list` 範圍（頂部列下緣到底部互動區上緣，body 的 `position: absolute`），頂部列保留；面板 iframe 的父頁 origin 依 `ancestorOrigins`（www／studio）；`web_accessible_resources` 加 studio。記錄於 `docs/poc-popout-panel.md`。
 
 ---
 
@@ -632,6 +633,13 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
   4. **與主分頁同時開啟**：同一 `videoId` 兩邊同時收錄 → 依 F-14 以 id 去重。`capture_sessions.source` 為 `popout`。
   5. **降落情境**：主分頁被導向新直播 → 主分頁改收錄新直播（新 `videoId`，獨立存檔）；彈出視窗繼續收錄原直播的 `post` 段；降落橫幅若兩邊都出現，各自存入各自的場次。**待實機確認**：降落時彈出視窗是否也會被自動導向新直播的聊天室（若會，彈出視窗改收錄新直播），記錄於 `docs/youtube-dom-notes.md`。
   6. **彈出視窗內的優化面板**（使用者 2026-11-15 19:59 決定：**要做，優先順序在收錄之後**）：彈出視窗沒有 `ytd-live-chat-frame` 外框，F-10 clip-path 方式不適用；改為把面板覆蓋在原生訊息列表（`#item-list`）範圍上、底部互動區不覆蓋（以 `bottomZoneHeight` 量測）。需另做 PoC（T6-c，於 T6 完成後）。彈出視窗沒有播放器，**VOD 時間軸同步不適用**。
+     - （v61，T6-c PoC，`src/popout-panel.js`，`docs/poc-popout-panel.md`；模擬頁：邏輯檢查通過；真實結構待實機）
+       - 面板是 `body` 的 `position: absolute` 子元素（不用 fixed）。左右＝renderer；上緣＝頂部列下緣（**頂部列保留**：開關按鈕、⋮ 選單）；下緣＝底部互動區頂端（`chat-input.js` 的 `measure`）。
+       - 彈窗展開時縮到彈窗上方 8px。視窗 < 200px 或剩餘 < 80px（`$` 流程中除外）時退讓。
+       - 開啟時隱藏 `#item-list` 與置頂列（投票卡露出），頂部列不隱藏。預設開啟，頂部列按鈕在本頁切換，關閉只對這次頁面有效。
+       - 只在直播的彈出視窗（`/live_chat`、有 `v`）啟用。檢視器以 `host=popout` 開：不同步時間軸，時間碼以新分頁開 watch 頁。
+       - 面板 iframe 的父頁 origin：`location.ancestorOrigins[0]` 在 `C.PANEL_HOST_ORIGINS`（www、studio）內就用它，否則 www。`web_accessible_resources.matches` 加 `https://studio.youtube.com/*`（Chrome 規定只能寫 `/*`）。
+       - P6 `popout-panel-open`／`-close`／`-pause`／`-resume`、`popout-layout`。
   7. **popup 狀態**：popup 只反映目前分頁；彈出視窗的收錄狀態顯示在後台場次清單（「收錄中：彈出視窗」）。
 - **中途開啟／關閉的收錄連續性**（收錄優先）：
   1. 開關彈出視窗不會重複、不會覆蓋（同一 `videoId`、id 去重）；但切換瞬間可能有空檔 → 以 F-02「啟動時回溯擷取」補上大部分。
@@ -996,7 +1004,7 @@ v28 補充與新增（回應一律為 `{ ok: true, ... }` 或 `{ ok: false, erro
 | T5 ⏸ | top frame：「開啟/關閉優化面板」按鈕、內嵌面板、VOD 時間軸同步與 Click-to-Seek（F-08、F-09）；F-12 的面板說明文字（v30：切換本身已移到 T3 擷取端）；（v27）`THEME` 傳遞、時間軸同步排除 `pre`／`post`；（v41）F-18 版本切換、連結影片；T5 的裁切為全隱藏（動態露出在 T6）；PoC content script 不再載入 | commit；`tools/tests/test-panel.html`、`test-viewer.html` | 使用者在 VOD 與直播實測 |
 | T6 ⏸ | F-10 完整實作：輸入區/彈窗偵測、`CHAT_INPUT_STATE`、clip 狀態機、面板底部 padding、關閉還原（第 6 節） | commit | 使用者依 6.5 AC 1～7 實測 |
 | T7-a ⏸ | （v55，審查十一 37.7，使用者 2026-11-26 決定：從 T7 拆出，排在 T6.5 之後、T6-c 之前）**後台場次管理**（資料層 T2 已有：`DELETE_STREAM`／`DELETE_STREAMS`、`EXPORT_STREAM`、`IMPORT_DATA`、`GET_STORAGE_USAGE`；缺的是 UI）：(1) **場次清單**取代長下拉選單（可捲動，側欄或展開面板），每項顯示標題、開播日期與時:分、狀態（直播中／已結束／待機室）、則數、約略大小、videoId 前 4 碼；搜尋標題／頻道／videoId（含前 4 碼，37.4）；排序日期（預設新到舊）／則數／大小（F-16）；最近常用 5 筆置頂（26.5）；同頻道同標題、時間相近的分組「同一場（斷線重接 N 段）」（32.4，只分組不合併資料）。(2) 每項：開啟、在 YouTube 開啟（watch 頁新分頁）、複製 videoId、匯出 JSON、刪除。(3) 批次：勾選多場匯出（合併一檔）／刪除；全部匯出；「0 則的場次」快速篩選。(4) 刪除的安全措施：二次確認（場次數、訊息總數、前幾個標題），對話框內「先匯出再刪除」（不強制），明寫無法復原；刪除後清單、面板、其他後台分頁即時更新；收錄中的場次（有分頁開著）另外警告。(5) 匯入 JSON（v3 `formatVersion` 1／2、v2.6.0）：先預覽場次數、訊息數、新增／合併筆數；重複匯入不重複。(6) 匯出檔名 `ytcas-{yyyy}{MM}{dd}-{videoId 前 4 碼或 all}-{N}場.json`，用 `downloads` 下載，沿用診斷頁的實際檔名與後備下載作法（20.6／24.5）。(7) 說明 0 則場次為何存在、`unknown_stream` 的來源，必要時提供清理建議（不自動刪除）。樣式依第 10 節與 tokens；後台是獨立分頁，確認對話框可以是 modal。（v57，實作）`src/sessions.js`＋`styles/backend.css`，backend.html 改為側欄＋檢視器（檢視器 `noPick`，窄視窗側欄在上方）；backend.html 與 viewer.html 只差 `backend.css`、`sessions.js` 與版面。讀取直接用 `YTCAS_DB`，刪除與匯入經 background（`DELETE_STREAMS`、`IMPORT_DATA`），完成後推播 `STREAMS_CHANGED { deleted?, imported? }`，檢視器（面板與後台）目前這場受影響時重新載入、其他後台分頁的清單重讀；收錄中警告用 `OPEN_STREAMS`（有分頁開著的 videoId）。狀態只標「直播中」（2 小時內有訊息）、「已結束」、「待機室」（預定時間在未來）、「等待開播」，預定時間已過又沒開播的不標。斷線重接：同頻道同標題、前一段最後訊息到下一段開始 ≤ 6 小時。最近開啟存 `storage.local`（每個瀏覽器自己的方便功能）。匯出檔名的第 2 段：單場＝前 4 碼、全部＝`all`、勾選多場＝`multi`。0 則場次：開過影片頁就會建立場次紀錄、之後沒收到訊息就停在 0 則（空的收錄紀錄會刪，場次不會）；`unknown_stream`：推測是 v2.6.0 抓不到影片 ID 時的代號，遷移時原樣保留。（v58，T7-a.1，審查十一 39）**資料保護**：「先匯出再刪除」只有 `downloads` 回報 `state: 'complete'` 才刪（後備方式同樣以下載項目的狀態判斷）；取消、中斷、等不到 → 不刪，顯示「匯出沒有完成，所以沒有刪除」；檔名被改寫但已完成 → 照常刪除並顯示實際檔名。**大檔匯入**：預覽在後台頁直接讀 IndexedDB；寫入分批送給 background（每批最多 2,000 則，場次、置頂、收錄紀錄在該場第一批）；合成 20,000 則（4.4 MB）預覽約 3 秒、匯入約 7 秒（10 批）。**狀態不明**：沒有結束時間、最後一則超過 12 小時（`CORE.staleLive`）→ 標頭與側欄不用紅點、標「狀態不明」；後台開啟時 `REFRESH_ENDED`（每批 3 場、每秒 1 場、同一場 6 小時內一次）補抓 watch 頁：`endDate` → 已結束；`isLiveNow` → `endCheck: 'live'`（照常紅點）；其他 → `endCheck: 'unknown'`。狀態的順序：結束時間 → 狀態不明 → 待機室／等待開播 → 直播中。**捲軸**：後台兩側以 `::-webkit-scrollbar` 一直顯示（不設 `scrollbar-width`），右側的捲動元素就是 `.list.vlist`；面板不變。（v60，審查十一 42.5）`viewer.html` 以**頂層頁面**開啟（舊網址、舊書籤；不在 iframe、沒有 `embed=1`）→ `location.replace` 到 `backend.html`，只保留 `?v=`（`CORE.viewerRedirect`）；避免開到沒有側欄、不會補抓結束時間的檢視器 | commit；`tools/tests/test-sessions.html` | 刪 1 場、批次刪 3 場後 DB 與清單一致；匯出 → 刪除 → 匯入後筆數與內容一致；同一檔案匯入兩次不重複；0 則篩選正確；videoId 前 4 碼搜尋得到 |
-| T6-c ⏸ | （v28）F-19 彈出視窗面板 PoC：面板覆蓋在 `#item-list` 範圍、底部互動區不覆蓋 | `docs/` PoC 紀錄 | 使用者實測可打字、面板可捲動點擊 |
+| T6-c ⏸ | （v28）F-19 彈出視窗面板 PoC：面板覆蓋在 `#item-list` 範圍、底部互動區不覆蓋。（v61）PoC 完成（`src/popout-panel.js`），待實機 | `docs/poc-popout-panel.md` | 使用者實測可打字、可開 `$` 與表符選單、面板可捲動點擊、投票卡露出 |
 | T7 | popup、後台獨立檢視器、匯出離線 HTML / JSON（含 `formatVersion`）、刪除；F-11 JSON 匯入 UI（v2.6.0 / v3 格式、預覽、去重）與「刪除舊版資料」按鈕；（v27）主題設定 UI（後台設定區、popup 底部）、場次清單收錄次數與覆蓋範圍、「清空此場次後重新收錄」、「重新分類系統訊息」；（v28）F-15 popup 開關與後台暫停清單、F-16 用量／排序／批次刪除／提醒、**F-17 自動備份（模式 A、排程、重試、通知）與 manifest 新權限**、F-18 版本匯出選項、`.json.gz` 匯入、popup 收錄狀態（10.4）。（v55，審查十一 37.4、37.7）場次清單、videoId 搜尋（含前 4 碼）、「在 YouTube 開啟」「複製 videoId」、刪除與 JSON 匯出入 UI **移到 T7-a**；其餘（HTML 離線匯出、F-17 自動備份、popup、設定頁、F-15 等）維持在 T7。（v56，審查十一 38.6）**使用者會在兩台電腦使用**，各自有本機資料庫（不同電腦的 Chrome 設定檔，IndexedDB 不互通）；T7-a 的 JSON 匯出／匯入就是兩台之間搬資料的方式。F-17 自動備份要考慮跨電腦，例如檔名帶裝置代號，**待使用者決定** | commit | 匯出 HTML 離線開啟可搜尋；同一 JSON 匯入兩次無重複；F-16、F-17 AC |
 | T7-b | （v28）F-17 備份位置模式 B（自選資料夾）PoC | `docs/` PoC 紀錄 | 依結果決定是否正式提供 |
 | T8 ⏸ | 邊界情況與回歸：`$` 三種流程、劇院模式、縮放、深淺色切換、F-01～F-10 全部（含 6.5 AC 9），更新 `docs/test-checklist.md`。（v50，審查十一 29 第 3 點）記憶體對照另確認：T6 起原生訊息列表以 `visibility: hidden` 隱藏後，chatframe 的 DOM 節點與 heap 沒有增加、修剪維持 45 則上限。（v53，審查十一 34 第 5 點）**頻道名稱解析佇列改為合併寫入 `storage.session`**（最多每 1～2 秒寫一次，SW 休眠前補寫；v52 每次排入或處理一個 handle 都序列化整份佇列，大型直播一次排入數百個 handle 時重複寫入很多次；T6.3 已先拿掉 `addedAt` 讓每筆變小），並以壓力測試確認直播 30 分鐘 P95。（v55，審查十一 36 第 4 點）**壓力測試的偶發長批次要查明**：T6.4、T6.5 各跑一次都出現，位置幾乎相同（重播約第 560 批 6.0～6.3 秒、連續寫入約第 1835～1899 批 7.0～7.5 秒，後一批約 0.8～1 秒），整段期間頁面 `visibilityState` 都是 `visible`，不是頁面可見性的節流（T6.2 的離群值是另一種）。推測是資料庫長大到約 7 萬、14 萬筆時 IndexedDB 底層的整理；以只做 IndexedDB 寫入（不經本套件邏輯）的對照實驗確認，不是的話再找本套件的原因。直播 30 分鐘 P95 不受影響。（v56，審查十一 38 第 2 點）同一個對照實驗一併評估**實際使用時**是否會遇到：使用者的資料庫已有好幾場數千到上萬則的場次，總筆數可能接近 7 萬、14 萬；若真的有週期性的 6～7 秒寫入停頓，收錄不會遺失（佇列持久化），但面板更新會延遲。也確認遇到時 P1 的批次耗時能不能看出來，看不出來就補欄位。（v59，審查十一 40.3）**記憶體對照加入「主播斷線期間」情境**：使用者回報主播斷線約 3.5 分鐘時該分頁記憶體約 **1.9 GB**（當時沒開 P9，無法區分是播放器重試／緩衝、本套件面板，或兩者）。對照測試（停用與啟用各 60 分鐘）把斷線期間列為情境之一，並請使用者長時間觀看時加開 P9；同時以 Chrome 工作管理員記錄分頁與擴充功能各自的用量 | commit | 使用者確認測試清單全數通過 |
