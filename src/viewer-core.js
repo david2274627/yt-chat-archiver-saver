@@ -624,6 +624,12 @@
     if (v) out.searchParams.set('v', v);
     return out.href;
   }
+  // v61（T6-c）面板 iframe 的父頁 origin：location.ancestorOrigins[0] 在允許清單（C.PANEL_HOST_ORIGINS）內就用它，否則 www
+  //（studio 的彈出視窗是 studio.youtube.com；測試頁或拿不到 ancestorOrigins 時維持 www）
+  function hostOrigin(ancestors) {
+    const a = ancestors && ancestors.length ? String(ancestors[0]) : '';
+    return (C.PANEL_HOST_ORIGINS || []).includes(a) ? a : C.YT_ORIGIN;
+  }
   const safeImg = (u) => (u && C.isAllowedImageUrl(u) ? u : '');
   // v44（17.1）訊息連結：只接受 http／https（顯示時再檢查一次，舊資料或匯入資料也一樣）
   const safeLink = (u) => {
@@ -657,7 +663,7 @@
   root.YTCAS_VIEWER_CORE = Object.freeze({
     channelUrl, scColors,
     PILLS, PHASE_LABEL, norm, contentText, displayName, authorKey, isBot, categories, indexMessage, filter,
-    matchRanges, emojiMatches, withPhaseDividers, dayKey, dayLabel, fmtDur, fmtClock, isLongStream, timecode, confirmingStart, staleLive, STALE_LIVE_MS, dedupePinned, parseColor, safeImg, safeLink, viewerRedirect,
+    matchRanges, emojiMatches, withPhaseDividers, dayKey, dayLabel, fmtDur, fmtClock, isLongStream, timecode, confirmingStart, staleLive, STALE_LIVE_MS, dedupePinned, parseColor, safeImg, safeLink, viewerRedirect, hostOrigin,
     versionOffset, vodCalibration, contentPairs, vodSortKey, sortForVod, sortByPhase, phaseOf, memberParts, isMilestone, isWaitingRoom, videoTimeOf, inRange, liveLag, atLiveEdge, nextBaseline, playheadAbs, liveTarget, median, wallSample, nextWallSamples, anchorInit, anchorStep, wallTarget, syncIndex, syncPoints, pickVersion, findLinkedStream, captureNote, raidLabel,
   });
 })(typeof globalThis !== 'undefined' ? globalThis : self);

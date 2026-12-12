@@ -152,7 +152,7 @@
     return out;
   }
 
-  // opts: { doc, win, S, C, post(type, payload), onLog?(reason, data) }
+  // opts: { doc, win, S, C, post(type, payload), onLog?(reason, data), hideSelectors?: 面板開啟時隱藏的元素（預設：訊息列表、頂部列、置頂列） }
   function create(opts) {
     const doc = opts.doc || document;
     const win = opts.win || window;
@@ -246,7 +246,8 @@
       if (on && !s) {
         s = doc.createElement('style');
         s.id = HIDE_STYLE_ID;
-        s.textContent = [S.chat.itemList, S.chat.header, S.chat.bannerContainer].join(', ') + ' { visibility: hidden !important; }'
+        // v61（T6-c）彈出視窗不隱藏頂部列（面板在頂部列下方；開關按鈕與 ⋮ 選單留著）
+        s.textContent = (opts.hideSelectors || [S.chat.itemList, S.chat.header, S.chat.bannerContainer]).join(', ') + ' { visibility: hidden !important; }'
           // v54（35.1）投票卡在置頂列裡：置頂列整體隱藏，含投票的那個橫幅露出（visibility 子元素可覆蓋；:has，Chrome 105+）。
           // 同一層的置頂訊息、降落橫幅維持隱藏。選擇器留空＝不啟用
           + pollSels(S).map((sel) => '\n' + sel + ' { visibility: visible !important; }').join('');
@@ -288,7 +289,7 @@
       st.mo = null; st.hostEls = [];
       setHidden(false);
     }
-    const api = { start, stop, send, state: () => ({ hidden: st.hide, sent: st.sent, moves: st.moves, last: st.last ? JSON.parse(st.last) : null }) };
+    const api = { start, stop, send, setHidden, state: () => ({ hidden: st.hide, sent: st.sent, moves: st.moves, last: st.last ? JSON.parse(st.last) : null }) };
     return api;
   }
 

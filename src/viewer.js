@@ -188,6 +188,9 @@
     opts = opts || {};
     const DB = root.YTCAS_DB;
     const embed = !!opts.embed;
+    // v61（T6-c）彈出視窗的面板（host=popout）：沒有播放器 → 時間碼以新分頁開 watch 頁；父頁可能是 studio
+    const popout = embed && opts.host === 'popout';
+    const parentOrigin = CORE.hostOrigin ? CORE.hostOrigin(root.location && root.location.ancestorOrigins) : C.YT_ORIGIN;
     const S = {
       videoId: opts.videoId || '', stream: null, items: [], byId: new Map(), channels: new Map(), pinned: [],
       f: { pill: 'all', hideDeleted: false, userQuery: '', userChip: '', userChipLabel: '', keyword: '' },
@@ -896,11 +899,11 @@
     // 內嵌面板 → top frame（只送給 youtube.com）
     function toTop(msg) {
       if (!(embed && root.parent && root.parent !== root)) return false;
-      try { root.parent.postMessage(Object.assign({ __ytcas: true }, msg), C.YT_ORIGIN); } catch (_) { return false; }
+      try { root.parent.postMessage(Object.assign({ __ytcas: true }, msg), parentOrigin); } catch (_) { return false; }
       return true;
     }
     function seek(seconds) {
-      if (toTop({ type: C.FM.SEEK_TO, seconds })) return; // T5：由 top frame 執行跳轉
+      if (!popout && toTop({ type: C.FM.SEEK_TO, seconds })) return; // T5：由 top frame 執行跳轉（彈出視窗沒有播放器）
       root.open('https://www.youtube.com/watch?v=' + encodeURIComponent(S.videoId) + '&t=' + Math.max(0, seconds) + 's', '_blank', 'noopener');
     }
 
@@ -1597,7 +1600,7 @@
 
     // ---------------- T5：top frame 的訊息（只接受 youtube.com 的 parent；THEME 由 theme.js 處理）
     function onFrame(e) {
-      if (!embed || e.source !== root.parent || e.origin !== C.YT_ORIGIN) return;
+      if (!embed || e.source !== root.parent || e.origin !== parentOrigin) return;
       const d = e.data;
       if (!d || d.__ytcas !== true) return;
       if (d.type === C.FM.VOD_TIME) { S.diag.vodTime++; onClock(d); }
@@ -1701,7 +1704,7 @@
     if (app && app.hasAttribute('data-autostart')) {
       const q = new URLSearchParams(location.search);
       // v57（T7-a）backend.html：側欄場次清單（data-sessions）由 src/sessions.js 掛上，檢視器不建下拉選單
-      root.YTCAS_VIEWER.current = mount(app, { embed: q.get('embed') === '1', videoId: q.get('v') || '', noPick: app.hasAttribute('data-sessions'),
+      root.YTCAS_VIEWER.current = mount(app, { embed: q.get('embed') === '1', host: q.get('host') || '', videoId: q.get('v') || '', noPick: app.hasAttribute('data-sessions'),
         onLoaded: (v, n) => { const s = root.YTCAS_SESSIONS && root.YTCAS_SESSIONS.current; if (s) s.setCurrent(v, n); } });
     }
   } catch (e) { console.warn('[ytcas] 檢視器啟動失敗', C.asciiOnly(e && e.message)); }

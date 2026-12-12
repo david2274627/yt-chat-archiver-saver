@@ -190,14 +190,35 @@
     });
     // T5：收錄狀態＋F-12 結果（viewMode、f12）→ top frame → 面板（F-12 說明文字、收錄狀態）
     let lastCap = null;
+    let popPanel = null; // v61（T6-c）彈出視窗的優化面板
     function postStatus(s) {
       if (s) lastCap = s;
       if (!lastCap) return;
       let f = {};
       try { const es = engine.state(); f = { f12: es.f12 || null, viewMode: es.viewMode || null }; } catch (_) { /* 引擎尚未建立 */ }
       post(FM.CAPTURE_STATUS, Object.assign({}, lastCap, f));
+      if (popPanel) popPanel.capture(Object.assign({}, lastCap, f)); // v61（T6-c）
     }
-    if (env === 'chatframe') headerButton(post); // T5.1：post 是 runChat 內的區域函式，需傳入
+    // v61（T6-c，F-19 第 6 點）彈出視窗的優化面板（PoC）：覆蓋 #item-list 範圍、底部互動區不覆蓋；頂部列按鈕在本頁切換
+    if (env === 'popout' && !replay && isVideoId(urlVid) && globalThis.YTCAS_POPOUT_PANEL && globalThis.YTCAS_CHAT_INPUT && myRuntime) {
+      let viewerBase = '';
+      try { viewerBase = myRuntime.getURL('src/viewer.html'); } catch (_) { /* ignore */ }
+      let hb = null;
+      popPanel = globalThis.YTCAS_POPOUT_PANEL.create({ doc: document, win: window, C, S, CI: globalThis.YTCAS_CHAT_INPUT, videoId: urlVid,
+        viewerUrl: (vid) => viewerBase + '?embed=1&host=popout&v=' + encodeURIComponent(vid), extOrigin: 'chrome-extension://' + myRuntime.id,
+        onLog: (reason, data) => {
+          if (['panel-open', 'panel-close', 'panel-pause', 'panel-resume'].includes(reason)) console.info('[ytcas] 彈出視窗優化面板：' + reason, data);
+          dlog('P6', 'popout-panel-' + reason, data, { source, videoId: urlVid });
+        },
+        onZoneLog: (kind, data) => { if (diagOn('P7')) dlog('P7', kind, data, { source, videoId: urlVid }); },
+        onState: (s) => { if (hb) hb.setState(s); } });
+      hb = headerButton(post, () => popPanel.toggle('header'));
+      popPanel.start();
+      hb.setState(popPanel.state());
+      retireHooks.push(() => popPanel.destroy());
+      const dc = setInterval(() => { if (!connected()) { clearInterval(dc); popPanel.destroy(); } }, 2000);
+    }
+    if (env === 'chatframe') headerButton(post, () => post(FM.TOGGLE_PANEL, {})); // T5.1：post 是 runChat 內的區域函式，需傳入
     // v49（T6，SPEC 6.3）F-10：底部互動區量測與彈窗偵測 → CHAT_INPUT_STATE；面板開啟時隱藏原生訊息列表與頂部列（嵌入式才有面板）
     if (env === 'chatframe' && globalThis.YTCAS_CHAT_INPUT) {
       const ci = globalThis.YTCAS_CHAT_INPUT.create({ doc: document, win: window, S, C, post,
@@ -302,7 +323,8 @@
   // ================================================================ T5 聊天室頂部列的開關（F-09 錨點 1，10.4）
   // ⋮ 之前、同一父層；只加 ytcas- 前綴的元素，不改原生元素。點擊 → TOGGLE_PANEL 給 top frame。
   // 面板開啟時頂部列被面板蓋住（T6 起被 clip 裁掉），按鈕主要在面板關閉與退讓（劇院模式）時看得到
-  function headerButton(post) {
+  // v61（T6-c）onToggle：嵌入式送 TOGGLE_PANEL 給 top；彈出視窗直接切換本頁的面板（狀態以回傳的 setState 更新）
+  function headerButton(post, onToggle) {
     const BTN_ID = 'ytcas-header-btn';
     const STYLE = 'ytcas-chat-style';
     let state = { on: false, paused: false, reason: null };
@@ -353,7 +375,7 @@
         b.addEventListener('click', (e) => {
           e.preventDefault(); e.stopPropagation();
           if (state.on && state.paused) return;
-          post(FM.TOGGLE_PANEL, {});
+          onToggle();
         });
         anchor.parentElement.insertBefore(b, anchor);
         post(FM.PANEL_STATE, { headerMounted: true });
@@ -369,6 +391,7 @@
     const iv = setInterval(mount, 1000);
     retireHooks.push(() => { clearInterval(iv); const b = document.getElementById(BTN_ID); if (b) b.remove(); });
     mount();
+    return { setState(s) { state = { on: !!s.on, paused: !!s.paused, reason: s.reason || null }; const b = document.getElementById(BTN_ID); if (b) render(b); } };
   }
 
   function str(v) { return typeof v === 'string' ? v.slice(0, 500) : ''; }

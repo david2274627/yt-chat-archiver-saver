@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<!-- 只連本機；constants.js 以 blob 載入（把 YT_ORIGIN 換成本機測試 origin）。面板 iframe 指向 chrome-extension://（frame-src 只允許 self → 不載入） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'">
+<title>T6-c 彈出視窗環境載入 content.js 測試</title>
+<style>
+  html, body { margin: 0; }
+  #res { position: absolute; left: 380px; top: 0; right: 0; padding: 8px 16px; font: 14px/1.5 system-ui, "Microsoft JhengHei", sans-serif; }
+  .ok { color: #0a7552; } .ng { color: #c9362f; } .mut { color: #766e8c; }
+  yt-live-chat-app, yt-live-chat-renderer { display: block; position: relative; width: 360px; height: 600px; outline: 1px solid #ccc; }
+  yt-live-chat-header-renderer { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; }
+  #item-list { position: absolute; left: 0; right: 0; top: 48px; bottom: 62px; }
+  #input-panel { position: absolute; left: 0; right: 0; bottom: 0; height: 62px; display: block; }
+</style>
+</head>
+<body>
+<yt-live-chat-app>
+  <yt-live-chat-renderer>
+    <yt-live-chat-header-renderer><span>聊天室</span><yt-live-chat-button id="live-chat-header-context-menu">⋮</yt-live-chat-button></yt-live-chat-header-renderer>
+    <div id="item-list"><div id="items"></div></div>
+    <div id="input-panel"></div>
+  </yt-live-chat-renderer>
+</yt-live-chat-app>
+<div id="res">
+  <h1>T6-c 彈出視窗環境載入 content.js 測試</h1>
+  <p class="mut">本頁以頂層 <code>/live_chat?is_popout=1&amp;v=…</code> 載入真實的 <code>content.js</code>（彈出視窗環境）。只連本機，chrome.* 為假物件。模擬頁：邏輯檢查通過；真實結構待實機。</p>
+  <p id="summary">執行中…</p>
+  <ol id="list"></ol>
+</div>
+<script>
+  window.__errors = [];
+  window.addEventListener('error', (e) => window.__errors.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+  window.addEventListener('unhandledrejection', (e) => window.__errors.push('rejection: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  // content.js 依網址判斷環境：頂層＋/live_chat → 彈出視窗（只改網址列，不重新載入）。之後的資源一律用絕對路徑
+  history.replaceState(null, '', '/live_chat?is_popout=1&v=vidPOPOUT01');
+  window.__sent = [];
+  const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('載入失敗 ' + src)); document.body.appendChild(s); });
+  const realFetch = window.fetch.bind(window);
+  (async () => {
+    const src = await (await realFetch('/src/constants.js')).text();
+    await load('/tools/tests/mock-chrome.js');
+    chrome.runtime.sendMessage = (m) => {
+      window.__sent.push(m && m.type);
+      if (m && m.type === 'CAPTURE_START') return Promise.resolve({ ok: true, allowed: true, captureSessionId: 'cs-test', versionId: 'v1' });
+      return Promise.resolve({ ok: true });
+    };
+    const patched = src.replace("YT_ORIGIN: 'https://www.youtube.com'", "YT_ORIGIN: " + JSON.stringify(location.origin));
+    if (patched === src) throw new Error('constants.js 的 YT_ORIGIN 格式改變，測試需要更新');
+    await load(URL.createObjectURL(new Blob([patched], { type: 'text/javascript' })));
+    for (const f of ['/src/selectors.js', '/src/capture.js', '/src/chat-input.js', '/src/panel.js', '/src/popout-panel.js', '/src/content.js']) await load(f); // 與 manifest 的順序相同
+    window.__loaded = true;
+  })().catch((e) => { window.__errors.push('fixture: ' + e.message); window.__loaded = true; });
+</script>
+<script src="/tools/tests/test-content-popout.js"></script>
+</body>
+</html>

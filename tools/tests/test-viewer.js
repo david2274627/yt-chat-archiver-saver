@@ -90,6 +90,14 @@
     eq(CORE.viewerRedirect('not a url', true), null);
   });
 
+  test('v61（T6-c）面板的父頁 origin：ancestorOrigins[0] 是 www 或 studio 就用它；其他（測試頁、拿不到）一律 www', () => {
+    eq(CORE.hostOrigin(['https://studio.youtube.com']), 'https://studio.youtube.com');
+    eq(CORE.hostOrigin(['https://www.youtube.com', 'https://x.example']), 'https://www.youtube.com');
+    eq(CORE.hostOrigin(['https://evil.example']), 'https://www.youtube.com', '不在允許清單');
+    eq(CORE.hostOrigin(null), 'https://www.youtube.com');
+    eq(CORE.hostOrigin([]), 'https://www.youtube.com');
+  });
+
   test('高亮範圍與表符命中', () => {
     eq(CORE.matchRanges('Hello hello HELLO', 'hello'), [[0, 5], [6, 11], [12, 17]]);
     eq(CORE.matchRanges('abc', ''), []);

@@ -1766,7 +1766,7 @@ try {
 // PoC（src/poc/）的腳本依 frame 有不同的 matches，無法以 allFrames 正確重現，不重新注入（PoC 需要 F5；T9 移除）。
 // v52（T6.3，審查十一 33.1 第 7 點）studio.youtube.com 的彈出式聊天室（只限 /live_chat）
 const YT_TAB_URLS = ['https://www.youtube.com/*', 'https://studio.youtube.com/live_chat*'];
-const REINJECT_FILES = ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/panel.js', 'src/content.js']; // T5：加入 panel.js；v49（T6）chat-input.js
+const REINJECT_FILES = ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/panel.js', 'src/popout-panel.js', 'src/content.js']; // T5：加入 panel.js；v49（T6）chat-input.js；v61（T6-c）popout-panel.js
 async function reinjectYouTubeTabs(tabIds) {
   const out = { tabs: 0, ok: 0, failed: [] };
   let tabs = [];

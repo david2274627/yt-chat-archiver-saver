@@ -5,6 +5,8 @@
   const C = {
     NS: 'ytcas',
     YT_ORIGIN: 'https://www.youtube.com',
+    // v61（T6-c）面板 iframe 的父頁可能的 origin（www 的 watch 頁與彈出視窗、studio 的彈出視窗）
+    PANEL_HOST_ORIGINS: Object.freeze(['https://www.youtube.com', 'https://studio.youtube.com']),
 
     // F-01 DOM 修剪
     DOM_MAX_MESSAGES: 45,
@@ -35,7 +37,7 @@
     // IndexedDB
     DB_NAME: 'ytcas-v3',
     // v56（T6.6，審查十一 38.5 第 2 點）擷取端的程式修訂號（＝規格版本）。P1 帶上它；沒有這欄＝分頁跑的是 v55 以前的程式（沒有重新注入）
-    CAPTURE_REV: 60, // v60：超級貼圖／禮物延遲補送的獨立額度、P1 stickerLate；chat-input 投票紀錄去抖動
+    CAPTURE_REV: 61, // v61：彈出視窗的優化面板（T6-c PoC）；v60：超級貼圖／禮物延遲補送的獨立額度
     DB_VERSION: 3, // v27/v28：capture_sessions、fp／aliasIds 索引、offsets、versions；v35：diag_log（F-20）（SPEC 4.1）
     // v3 匯出格式（F-11；v28 升為 2：versions／offsets／linkedVideos／captureSessions）
     EXPORT_FORMAT_VERSION: 2,

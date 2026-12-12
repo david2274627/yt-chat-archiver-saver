@@ -7,7 +7,8 @@
 
   const KEY = 'themeMode';
   const MODES = Object.freeze(['auto', 'light', 'dark']);
-  const YT_ORIGIN = 'https://www.youtube.com';
+  // v61（T6-c）studio 的彈出視窗也會內嵌面板
+  const YT_ORIGINS = ['https://www.youtube.com', 'https://studio.youtube.com'];
   const isTheme = (t) => t === 'light' || t === 'dark';
   const storage = () => {
     try { return root.chrome && root.chrome.storage && root.chrome.storage.sync ? root.chrome.storage.sync : null; } catch (_) { return null; }
@@ -69,7 +70,7 @@
     const onMessage = (ev) => {
       const d = ev.data;
       if (!d || d.__ytcas !== true || d.type !== 'THEME') return;
-      if (ev.origin !== YT_ORIGIN || ev.source !== root.parent) return;
+      if (!YT_ORIGINS.includes(ev.origin) || ev.source !== root.parent) return;
       setYouTubeTheme(d.theme);
     };
     if (source === 'youtube' && o.listenFrameMessage !== false && root.parent && root.parent !== root) {
