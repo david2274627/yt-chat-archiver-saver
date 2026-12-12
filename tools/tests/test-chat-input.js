@@ -241,11 +241,15 @@
       // 點開：內層 #collapse-container 0 → 108，投票元素往上長到 140（外層維持 40）
       poll.setAttribute('expanded', ''); coll.style.height = '108px';
       await until(() => bz() === 202, 1000, '原地展開 → 讓出空間（600 − 398）');
-      await until(() => { wp.scan(); return logs.some(([, d]) => d.why === 'expand'); }, 4000, 'P7 展開紀錄');
+      await until(() => { wp.scan(); return logs.some(([, d]) => d.why === 'expand' && d.phase === 'start'); }, 4000, 'P7 展開開始');
+      // v60（42.3）停止變化 300ms 後才記「停止」；主動比對（面板隱藏時計時器會延後）
+      await until(() => { wp.scan(); return logs.some(([, d]) => d.why === 'expand' && d.phase === 'end'); }, 4000, 'P7 展開停止');
       poll.removeAttribute('expanded'); coll.style.height = '0px';
       await until(() => bz() === 102, 1000, '收合 → 恢復');
       // 面板被隱藏（頁面不渲染）時 ResizeObserver 與計時器都會被節流：等待時主動執行一次比對（與每 3 秒的 scan 相同）
-      await until(() => { wp.scan(); return logs.filter(([, d]) => d.why === 'collapse').length >= 1; }, 4000, 'P7 收合紀錄（ResizeObserver 或每 3 秒的比對）');
+      await until(() => { wp.scan(); return logs.some(([, d]) => d.why === 'collapse' && d.phase === 'end'); }, 4000, 'P7 收合紀錄（開始與停止）');
+      const tg = logs.filter(([, d]) => d.phase).map(([, d]) => d.why + ':' + d.phase);
+      eq(tg, ['expand:start', 'expand:end', 'collapse:start', 'collapse:end'], 'v60：一次展開、一次收合各兩筆');
       const ex = logs.find(([, d]) => d.why === 'expand')[1], co = logs.find(([, d]) => d.why === 'collapse')[1];
       eq([ex.t, ex.outer.h, ex.inner.h, ex.inner.top, ex.collapse.h], ['yt-live-chat-poll-renderer', 40, 140, 398, 108], '展開：外層 40、內層 140 往上長');
       assert(ex.attrs.includes('expanded') && !('text' in ex), '屬性名稱 ' + JSON.stringify(ex.attrs));
@@ -313,7 +317,8 @@
     eq([logs[0][0], d.why, d.t, d.h, d.underHidden, d.inItems], ['poll-structure', 'found', 'yt-live-chat-poll-renderer', 40, true, false]);
     assert(d.chain.some((c) => c.t === 'div#item-list') && d.chain[d.chain.length - 1].t === 'yt-live-chat-app', '祖先鏈到 yt-live-chat-app ' + JSON.stringify(d.chain.map((c) => c.t)));
     poll.style.height = '160px';
-    await until(() => logs.some(([, x]) => x.why === 'resize' && x.h === 160), 2000, '展開後再記');
+    // v60（42 第 1 點）不依賴 ResizeObserver：等待時主動 scan（已找到的元素也比對大小）
+    await until(() => { pw.scan(); return logs.some(([, x]) => x.why === 'resize' && x.h === 160); }, 2000, '展開後再記');
     // #action-panel 也算（id 含 action-panel）
     q('#action-panel').hidden = false;
     q('#action-panel').style.height = '30px';

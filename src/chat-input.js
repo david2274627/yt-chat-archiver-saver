@@ -331,18 +331,45 @@
     let toggles = 0;
     const lastInner = new WeakMap();
     const box = (x) => { if (!x) return null; const r = x.getBoundingClientRect(); return { h: Math.round(r.height), top: Math.round(r.top) }; };
-    const logToggle = (poll) => {
+    // v60（審查十一 42.3）實機：一次展開動畫的逐格變化就用完 10 筆額度，收合沒有紀錄。
+    // 改為一段連續變化只記兩筆：變化開始（phase 'start'）與停止（TOGGLE_SETTLE_MS 內不再變化，phase 'end'）。
+    // why 以「變化前的穩定值 → 目前」判斷 expand／collapse／move。停止的判斷除了計時器，每次 scan 也會檢查（頁面不渲染時計時器會延後）
+    const TOGGLE_SETTLE_MS = 300;
+    const now = () => (win.performance && win.performance.now ? win.performance.now() : Date.now());
+    const emitToggle = (poll, phase, base, cur) => {
       if (toggles >= 10 || !opts.active()) return;
-      const inner = box(poll), outer = box(poll.closest(S.chat.banner)), coll = box(S.chat.pollCollapse ? poll.querySelector(S.chat.pollCollapse) : null);
-      const prev = lastInner.get(poll);
-      const sig = JSON.stringify([inner, outer, coll]);
-      if (prev && prev.sig === sig) return;
-      lastInner.set(poll, { sig, h: inner.h });
-      if (!prev) return; // 第一次只記基準
       toggles++;
       const attrs = poll.getAttributeNames().filter((a) => a !== 'id' && !a.startsWith('data-ytcas')).slice(0, 20);
-      try { opts.onLog('poll-structure', { why: inner.h > prev.h ? 'expand' : inner.h < prev.h ? 'collapse' : 'move',
-        t: poll.tagName.toLowerCase(), outer, inner, collapse: coll, attrs, classes: poll.classList.length }); } catch (_) { /* ignore */ }
+      try { opts.onLog('poll-structure', { why: cur.inner.h > base.h ? 'expand' : cur.inner.h < base.h ? 'collapse' : 'move', phase,
+        t: poll.tagName.toLowerCase(), outer: cur.outer, inner: cur.inner, collapse: cur.coll, attrs, classes: poll.classList.length }); } catch (_) { /* ignore */ }
+    };
+    const settle = (poll) => {
+      const st = lastInner.get(poll);
+      if (!st || !st.burst) return;
+      if (st.burst.timer) { win.clearTimeout(st.burst.timer); st.burst.timer = 0; }
+      const cur = st.burst.cur;
+      emitToggle(poll, 'end', st.burst.base, cur);
+      st.h = cur.inner.h; st.burst = null;
+    };
+    const logToggle = (poll) => {
+      if (!opts.active()) return;
+      const inner = box(poll), outer = box(poll.closest(S.chat.banner)), coll = box(S.chat.pollCollapse ? poll.querySelector(S.chat.pollCollapse) : null);
+      const st = lastInner.get(poll);
+      const sig = JSON.stringify([inner, outer, coll]);
+      if (!st) { lastInner.set(poll, { sig, h: inner.h, burst: null }); return; } // 第一次只記基準
+      const t = now();
+      if (st.sig === sig) {
+        if (st.burst && t - st.burst.at >= TOGGLE_SETTLE_MS - 20) settle(poll);
+        return;
+      }
+      st.sig = sig;
+      const cur = { inner, outer, coll };
+      if (!st.burst) {
+        st.burst = { base: { h: st.h }, at: t, cur, timer: 0 };
+        emitToggle(poll, 'start', st.burst.base, cur);
+      } else { st.burst.at = t; st.burst.cur = cur; }
+      if (st.burst.timer) win.clearTimeout(st.burst.timer);
+      st.burst.timer = win.setTimeout(() => { if (st.burst) { st.burst.timer = 0; logToggle(poll); } }, TOGGLE_SETTLE_MS);
     };
     const onResize = (ents) => ents.forEach((e) => {
       const t = e.target;
@@ -364,11 +391,13 @@
       for (const el of doc.querySelectorAll('*')) {
         if (!POLL_RE.test(el.tagName) && !(el.id && POLL_RE.test(el.id))) continue;
         if (!seen.has(el)) { log(el, 'found'); observe(el); }
+        // v60（審查十一 42 第 1 點）已找到的也比對大小（log 以簽章去重，沒變不會記）：ResizeObserver 延後時的後備
+        else log(el, 'resize');
       }
     };
     timer = win.setInterval(scan, 3000);
     scan();
-    return { stop() { win.clearInterval(timer); if (ro) ro.disconnect(); }, scan, pollStructure: (el) => pollStructure(el, win, S) };
+    return { stop() { win.clearInterval(timer); if (ro) ro.disconnect(); }, scan, pollStructure: (el) => pollStructure(el, win, S), _settleMs: TOGGLE_SETTLE_MS };
   }
 
   root.YTCAS_CHAT_INPUT = { create, measure, zoneStructure, watchPolls, HIDE_STYLE_ID };
