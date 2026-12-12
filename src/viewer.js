@@ -1693,6 +1693,11 @@
   // viewer.html：<main id="app" data-autostart>
   try {
     const app = document.getElementById('app');
+    // v60（審查十一 42.5）viewer.html 以頂層頁面開啟（舊網址、舊書籤；不在 iframe、沒有 embed=1）→ 導向 backend.html（保留 ?v=），
+    // 避免開到沒有側欄、不會補抓的檢視器
+    const to = app && app.hasAttribute('data-autostart') && !app.hasAttribute('data-sessions') && CORE.viewerRedirect
+      ? CORE.viewerRedirect(location.href, root.top === root) : null;
+    if (to) { location.replace(to); return; }
     if (app && app.hasAttribute('data-autostart')) {
       const q = new URLSearchParams(location.search);
       // v57（T7-a）backend.html：側欄場次清單（data-sessions）由 src/sessions.js 掛上，檢視器不建下拉選單

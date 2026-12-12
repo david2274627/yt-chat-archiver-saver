@@ -79,6 +79,17 @@
     eq(f({ keyword: 'abc' })[1], { all: 2, sc: 0, mem: 0, raid: 0, pin: 0 }, '筆數反映關鍵字（pin 由檢視器另算）');
   });
 
+  test('v60（42.5）viewer.html 以頂層頁面開啟 → 導向 backend.html（只保留 v）；面板 iframe、embed=1、backend.html 本身不導向', () => {
+    const B = 'chrome-extension://abcdefghijklmnop/src/';
+    eq(CORE.viewerRedirect(B + 'viewer.html?v=vidABCDEFG1', true), B + 'backend.html?v=vidABCDEFG1');
+    eq(CORE.viewerRedirect(B + 'viewer.html', true), B + 'backend.html');
+    eq(CORE.viewerRedirect(B + 'viewer.html?v=vidABCDEFG1&x=1#h', true), B + 'backend.html?v=vidABCDEFG1', '只保留 v');
+    eq(CORE.viewerRedirect(B + 'viewer.html?embed=1&v=vidABCDEFG1', true), null, 'embed=1');
+    eq(CORE.viewerRedirect(B + 'viewer.html?v=vidABCDEFG1', false), null, '在 iframe 中');
+    eq(CORE.viewerRedirect(B + 'backend.html?v=vidABCDEFG1', true), null, 'backend.html');
+    eq(CORE.viewerRedirect('not a url', true), null);
+  });
+
   test('高亮範圍與表符命中', () => {
     eq(CORE.matchRanges('Hello hello HELLO', 'hello'), [[0, 5], [6, 11], [12, 17]]);
     eq(CORE.matchRanges('abc', ''), []);
