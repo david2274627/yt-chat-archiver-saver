@@ -837,8 +837,13 @@ const avatarHosts = () => DB.avatarHostStats();
 // v60（審查十一 42.1）超級貼圖破圖：await YTCAS_BG.imageHosts()（SW Console）。
 // 依類型 × 欄位統計已存的圖片網址網域：筆數、空字串筆數、不在白名單的網域（notAllowed）。只有網域與筆數，不含網址與內容。
 // emptySticker：stickerSrc 是空字串的超級貼圖（擷取當下沒取到網址＝lazy 載入，延遲補送與 srcset 後備都沒補到）的場次（4 碼）
-async function imageHosts() {
-  const r = await DB.imageHostStats();
+// v62（審查十一 43.1 第 1 點）v60 前／後分開：依訊息第一次收到的時間（firstSeenAt）切分，預設 C.V60_DEPLOYED_AT，
+// 可用 await YTCAS_BG.imageHosts({ since: Date.parse('2026-12-12T20:00+08:00') }) 改成實際按 🔄 的時間。
+// beforeAfter：每列「類型.欄位」→ v60 前與後的「空／總數」與空的比例（%），方便 console.table；只有筆數
+// 降落（raid）不列 authorAvatar：解析器本來就不收作者（降落卡沒有作者欄位）
+async function imageHosts(opts) {
+  const since = opts && Number.isFinite(opts.since) ? opts.since : C.V60_DEPLOYED_AT;
+  const r = await DB.imageHostStats({ splitAt: since });
   const notAllowed = {};
   for (const [type, fields] of Object.entries(r.byType)) {
     for (const [field, b] of Object.entries(fields)) {
@@ -846,7 +851,22 @@ async function imageHosts() {
       for (const h of b.notAllowed) { const k = type + '.' + field; (notAllowed[k] || (notAllowed[k] = {}))[h] = b.hosts[h]; }
     }
   }
-  return { notAllowed, emptySticker: r.emptySticker, byType: r.byType };
+  const beforeAfter = imageBeforeAfter(r.split);
+  return { since: new Date(since).toISOString(), notAllowed, emptySticker: r.emptySticker, beforeAfter, byType: r.byType };
+}
+function imageBeforeAfter(split) {
+  const out = {};
+  if (!split) return out;
+  const pct = (b) => (b && b.total ? Math.round((b.empty / b.total) * 1000) / 10 : null);
+  const cell = (b) => (b ? b.empty + '/' + b.total : '0/0');
+  const keys = new Set();
+  for (const side of [split.before, split.after]) for (const [t, f] of Object.entries(side)) for (const k of Object.keys(f)) if (k !== 'emoji') keys.add(t + '.' + k);
+  for (const k of Array.from(keys).sort()) {
+    const [t, f] = k.split('.');
+    const b = (split.before[t] || {})[f], a = (split.after[t] || {})[f];
+    out[k] = { before: cell(b), beforePct: pct(b), after: cell(a), afterPct: pct(a) };
+  }
+  return out;
 }
 
 // T3.6 欄位完整度（SW Console）：console.table(await YTCAS_BG.fieldStats())；預設只算 T3 部署後收錄的。

@@ -1587,19 +1587,32 @@
 
   // v60（審查十一 42.1）已存訊息的圖片網址網域：類型 → 欄位（stickerSrc／giftImage／authorAvatar／emoji）→
   // { total, empty, hosts: { 網域: 筆數 } }；空字串的超級貼圖另記場次（4 碼）與有沒有 alt。只有網域與筆數，不含網址與內容
-  async function imageHostStats() {
+  // v62（審查十一 43.1 第 1 點）opts.splitAt（epoch ms）：另外依 firstSeenAt 分成 before／after，只有 total／empty 筆數。
+  // 降落（raid）的解析器本來就不收作者（沒有頭像欄位可取），authorAvatar 不列入（與 system 相同）
+  async function imageHostStats(opts) {
+    const splitAt = opts && Number.isFinite(opts.splitAt) ? opts.splitAt : null;
     const db = await open();
     const out = {};
+    const split = splitAt === null ? null : { before: {}, after: {} };
+    let side = null;
     const bump = (type, field, url) => {
       const t = out[type] || (out[type] = {});
       const b = t[field] || (t[field] = { total: 0, empty: 0, hosts: {} });
+      const empty = typeof url !== 'string' || !url;
+      if (side) {
+        const st = side[type] || (side[type] = {});
+        const sb = st[field] || (st[field] = { total: 0, empty: 0 });
+        sb.total++;
+        if (empty) sb.empty++;
+      }
       b.total++;
-      if (typeof url !== 'string' || !url) { b.empty++; return; }
+      if (empty) { b.empty++; return; }
       let host = '(invalid)';
       try { host = new URL(url).hostname.slice(0, 100); } catch (_) { /* ignore */ }
       b.hosts[host] = (b.hosts[host] || 0) + 1;
     };
     const emptySticker = { count: 0, withAlt: 0, byStream: {} };
+    if (split) { emptySticker.before = 0; emptySticker.after = 0; }
     await new Promise((res, rej) => {
       const r = db.transaction('messages').objectStore('messages').openCursor();
       r.onerror = () => rej(r.error);
@@ -1608,22 +1621,26 @@
         if (!cur) return res();
         const m = cur.value;
         const type = m.type || '(none)';
+        const seen = Number.isFinite(m.firstSeenAt) ? m.firstSeenAt : (Number.isFinite(m.timestampAbs) ? m.timestampAbs : 0);
+        const after = split ? seen >= splitAt : false;
+        side = split ? (after ? split.after : split.before) : null;
         if (type === T.SUPERSTICKER) {
           bump(type, 'stickerSrc', m.stickerSrc);
           if (!m.stickerSrc) {
             emptySticker.count++;
             if (m.stickerAlt) emptySticker.withAlt++;
+            if (split) emptySticker[after ? 'after' : 'before']++;
             const v = String(m.videoId || '').slice(0, 4);
             emptySticker.byStream[v] = (emptySticker.byStream[v] || 0) + 1;
           }
         }
         if (type === T.GIFT) bump(type, 'giftImage', m.giftImage);
-        if (type !== T.SYSTEM) bump(type, 'authorAvatar', m.authorAvatar);
+        if (type !== T.SYSTEM && type !== T.RAID) bump(type, 'authorAvatar', m.authorAvatar);
         for (const run of Array.isArray(m.runs) ? m.runs : []) if (run && run.emoji) bump(type, 'emoji', run.emoji.src);
         cur.continue();
       };
     });
-    return { byType: out, emptySticker };
+    return split ? { byType: out, emptySticker, split: Object.assign({ splitAt }, split) } : { byType: out, emptySticker };
   }
 
   async function countAll() {

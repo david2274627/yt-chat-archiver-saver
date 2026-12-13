@@ -223,6 +223,9 @@
     T3_DEPLOYED_AT: Date.parse('2026-11-15T23:00:00+08:00'),
     // T3.6：T3.4（只擷取 #items 直接子節點）部署時間。之後收錄的 system 紀錄都是真訊息，清除函式不再處理（歡迎提示去重除外）
     T34_DEPLOYED_AT: Date.parse('2026-11-16T01:51:00+08:00'),
+    // v62（審查十一 43.1）v60（CAPTURE_REV 60：超級貼圖／禮物圖片的獨立延遲補送額度）的提交時間。訊息不存收錄版本，
+    // imageHosts() 以 firstSeenAt（第一次收到的時間）在此切分「v60 前／後」；實際按 🔄 的時間較晚，可用 { since } 指定
+    V60_DEPLOYED_AT: Date.parse('2026-12-12T11:57:48+08:00'),
     // T3.6（審查十追加五 E-3）background 重新抓取 watch 頁 meta 的間隔：等待開播確認 60 秒（上限 3 小時）、直播中等結束 5 分鐘
     META_POLL_PENDING_MS: 60 * 1000,
     META_POLL_PENDING_MAX_MS: 3 * 60 * 60 * 1000,

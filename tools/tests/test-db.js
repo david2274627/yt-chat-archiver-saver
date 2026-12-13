@@ -368,6 +368,35 @@
     assert(!/secret-path|秘密貼圖名|內容文字|https:/.test(js), '不含網址與內容');
   });
 
+  test('v62（43.1 第 1 點）imageHosts 依 firstSeenAt 分 v60 前／後：空／總數與比例；降落不列頭像；只有筆數', async () => {
+    await resetAll();
+    await DB.saveMessages({ videoId: V, source: 'live', messages: [
+      msg({ type: 'gift', giftImage: '', authorAvatar: '' }),
+      msg({ type: 'gift', giftImage: '', authorAvatar: 'https://yt4.ggpht.com/a' }),
+      msg({ type: 'supersticker', amount: '$1', stickerSrc: '' }),
+    ] });
+    await sleep(5);
+    const cut = Date.now();
+    await sleep(5);
+    await DB.saveMessages({ videoId: V, source: 'live', messages: [
+      msg({ type: 'gift', giftImage: 'https://www.youtube.com/g.png', authorAvatar: 'https://yt4.ggpht.com/b' }),
+      msg({ type: 'gift', giftImage: '', authorAvatar: 'https://yt4.ggpht.com/c' }),
+      msg({ type: 'supersticker', amount: '$2', stickerSrc: 'https://lh3.googleusercontent.com/ok' }),
+      { id: 'ytcas-raid-test1', type: 'raid', authorHandle: '', authorAvatar: '', runs: [{ text: '降落文字' }], timestampAbs: Date.now() },
+    ] });
+    const r = await BG.imageHosts({ since: cut });
+    eq(r.since, new Date(cut).toISOString());
+    eq(r.beforeAfter['gift.giftImage'], { before: '2/2', beforePct: 100, after: '1/2', afterPct: 50 });
+    eq(r.beforeAfter['gift.authorAvatar'], { before: '1/2', beforePct: 50, after: '0/2', afterPct: 0 });
+    eq(r.beforeAfter['supersticker.stickerSrc'], { before: '1/1', beforePct: 100, after: '0/1', afterPct: 0 });
+    eq([r.emptySticker.count, r.emptySticker.before, r.emptySticker.after], [1, 1, 0]);
+    assert(!r.beforeAfter['raid.authorAvatar'] && !(r.byType.raid || {}).authorAvatar, '降落不列頭像（解析器本來就不收作者）');
+    assert(!/https:|降落文字/.test(JSON.stringify(r)), '不含網址與內容');
+    const d = await BG.imageHosts();
+    eq(d.since, new Date(self.YTCAS_CONST.V60_DEPLOYED_AT).toISOString(), '預設以 v60 提交時間切分');
+    eq(d.beforeAfter['gift.giftImage'].after, '3/4', '測試資料都是現在收的 → 全在 v60 之後');
+  });
+
   test('F-11：v2.6.0 匯出 JSON 匯入；格式錯誤時不寫入任何資料', async () => {
     await resetAll();
     const legacy = { videoId: V, streamMeta: { videoId: V, title: '舊匯出', streamStartEpochMs: 1000 }, pinnedMessages: [],
