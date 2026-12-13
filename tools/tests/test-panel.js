@@ -315,6 +315,25 @@
     await until(() => !ctl.state().paused, 2500);
   });
 
+  test('v65 網址帶 #ytcas-diag：hash 改變 → 面板上自動打開診斷框；拿掉 hash 不影響；面板重新掛上（換影片）→ 再打開一次', async () => {
+    await until(() => ctl.state().mounted, 2000, '面板開著');
+    diagSent.length = 0;
+    const box = () => document.getElementById('ytcas-page-diag');
+    if (box()) box().hidden = true;
+    history.replaceState(null, '', '#ytcas-diag');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await until(() => box() && !box().hidden && box().parentElement === panelEl(), 2000, '自動打開');
+    eq(diagSent[0].which, ['imageHosts', 'replayMerge']);
+    box().querySelector('.ytcas-pd-x').click();
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await sleep(100);
+    assert(box().hidden, '同一個 hash 不再自己打開');
+    history.replaceState(null, '', location.pathname + location.search);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await sleep(50);
+    assert(box().hidden && diagSent.length === 1, '沒有 hash 不打開');
+  });
+
   test('舊版面（F-09 錨點 4）：可見的「隱藏聊天室」列才掛按鈕；destroy 後全部還原', async () => {
     const sh = document.createElement('div');
     sh.id = 'show-hide-button';

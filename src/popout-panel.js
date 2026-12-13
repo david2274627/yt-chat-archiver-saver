@@ -99,11 +99,13 @@
         guard.begin();
       }
       log('panel-open', {});
+      if (autoDiag) autoDiag.check(opts.videoId); // v65
     }
     function unmount(why) {
       if (!st.panel) return;
       if (guard) { guard.destroy(); guard = null; }
       if (pageDiag) { pageDiag.destroy(); pageDiag = null; }
+      if (autoDiag) autoDiag.reset();
       st.panel.remove();
       st.panel = null; st.viewer = null; st.ready = false; st.box = '';
       const s = doc.getElementById(STYLE_ID);
@@ -197,12 +199,15 @@
       // SEEK_TO、LIVE_ANCHOR：彈出視窗沒有播放器（面板以 host=popout 自己處理時間碼）
     }
 
-    function openPageDiag() {
+    function openPageDiag(auto) {
       if (!PT || !opts.diagSend || !st.panel) return false;
       if (!pageDiag) pageDiag = PT.diagBox({ doc, win, C, send: opts.diagSend });
-      log('page-diag', {});
-      return pageDiag.toggle(st.panel);
+      log('page-diag', auto ? { auto: true } : {});
+      return auto ? pageDiag.open(st.panel) : pageDiag.toggle(st.panel);
     }
+    // v65（T6-f）網址帶 #ytcas-diag → 面板掛上後自動打開診斷框
+    const autoDiag = PT && PT.autoDiag ? PT.autoDiag({ win, C, open: () => openPageDiag(true) }) : null;
+    const onHash = () => { if (autoDiag && st.panel) autoDiag.check(opts.videoId); };
 
     // ---------------------------------------------------------------- 開關
     function open(why) { st.on = true; apply(why || 'open'); }
@@ -224,6 +229,7 @@
         post: (type, m) => { if (type === FM.CHAT_INPUT_STATE) { st.m = m; apply('chat-input'); } },
         onLog: opts.onZoneLog, accept: () => false });
       win.addEventListener('message', onMessage);
+      win.addEventListener('hashchange', onHash); // v65
       win.addEventListener('resize', onResize);
       st.themeMo = new win.MutationObserver(() => sendTheme(false));
       st.themeMo.observe(doc.documentElement, { attributes: true, attributeFilter: ['dark'] });
@@ -236,6 +242,7 @@
       if (st.destroyed) return;
       st.destroyed = true;
       win.removeEventListener('message', onMessage);
+      win.removeEventListener('hashchange', onHash);
       win.removeEventListener('resize', onResize);
       if (st.themeMo) st.themeMo.disconnect();
       if (st.watchdog) win.clearInterval(st.watchdog);

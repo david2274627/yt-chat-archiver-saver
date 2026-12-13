@@ -222,7 +222,7 @@
     await until(() => box() && D().getElementById('ytcas-page-diag-status').dataset.state === 'done', 2000, '完成');
     assert(box().parentElement === panelEl(), '在面板容器內（頁面 DOM）');
     eq(W().getComputedStyle(box()).position, 'absolute', '不是 fixed');
-    eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts']]]);
+    eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts', 'replayMerge']]]);
     eq(D().getElementById('ytcas-page-diag-text').textContent, C.diagStatsText(fixture));
     assert(box().textContent.includes('gift.giftImage') && box().textContent.includes('emptyGift: count 223'));
     D().getElementById('ytcas-page-diag-copy').click();
@@ -243,6 +243,39 @@
     delete W().navigator.clipboard;
     pp.destroy();
     assert(!D().getElementById('ytcas-page-diag'), 'destroy 後移除');
+  });
+
+  test('v65 網址帶 #ytcas-diag：面板掛上後自動打開診斷框（42.4 合併筆數一起算）；× 收起後不再自己打開；hash 拿掉再加回 → 再打開', async () => {
+    reset(); logs.length = 0;
+    const sent = [];
+    const res = { at: 1, imageHosts: { since: 'x', beforeAfter: {}, emptySticker: {}, emptyGift: {}, notAllowed: {} },
+      replayMerge: { total: { streams: 1, merged: 2, folded: 3, tempLeft: 1 }, streams: [{ v: 'I0m6', merged: 2, folded: 3, tempLeft: 1 }], truncated: 0 } };
+    W().history.replaceState(null, '', '#ytcas-diag');
+    pp = make({ diagSend: (m) => { sent.push(m); return Promise.resolve(res); } }).start();
+    const box = () => D().getElementById('ytcas-page-diag');
+    const state = () => D().getElementById('ytcas-page-diag-status') && D().getElementById('ytcas-page-diag-status').dataset.state;
+    await until(() => box() && !box().hidden && state() === 'done', 2000, '自動打開');
+    eq(sent[0].which, ['imageHosts', 'replayMerge']);
+    assert(/\[42\.4 重播合併\] 場次 1 \/ 合併\(v65起\) 2 \/ 已合併紀錄 3 \/ 剩暫時id 1/.test(D().getElementById('ytcas-page-diag-text').textContent));
+    assert(/^I0m6 +2 +3 +1$/m.test(D().getElementById('ytcas-page-diag-text').textContent), '每場一列');
+    assert(logs.some((x) => x[0] === 'page-diag' && x[1].auto === true), '記 auto');
+    box().querySelector('.ytcas-pd-x').click();
+    W().dispatchEvent(new (W().HashChangeEvent)('hashchange'));
+    await sleep(100);
+    assert(box().hidden, '同一個 hash 不再自己打開');
+    W().history.replaceState(null, '', '#');
+    W().dispatchEvent(new (W().HashChangeEvent)('hashchange'));
+    W().location.hash = 'foo&ytcas-diag';
+    await until(() => !box().hidden, 2000, 'hash 改變 → 再打開');
+    eq(sent.length, 2);
+    pp.destroy();
+    W().history.replaceState(null, '', W().location.pathname + W().location.search);
+    // 沒有 hash：不自動打開
+    reset(); sent.length = 0;
+    pp = make({ diagSend: (m) => { sent.push(m); return Promise.resolve(res); } }).start();
+    await sleep(200);
+    eq([!!box(), sent.length], [false, 0]);
+    pp.destroy();
   });
 
   // ---------------------------------------------------------------- 執行

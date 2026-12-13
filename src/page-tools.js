@@ -167,7 +167,7 @@
       setStatus('running', '計算中…');
       runBtn.disabled = true; copyBtn.disabled = true;
       try {
-        const r = await opts.send({ type: C.RT.DIAG_STATS, which: ['imageHosts'] });
+        const r = await opts.send({ type: C.RT.DIAG_STATS, which: (C.DIAG_WHICH || ['imageHosts']).slice() });
         if (!r || r.error) throw new Error('no-data');
         last = r;
         out.textContent = C.diagStatsText(r);
@@ -197,5 +197,25 @@
     return { open, close, toggle, destroy, run, copy, isOpen: () => !!el && !el.hidden && !!el.parentElement, el: () => el };
   }
 
-  root.YTCAS_PAGE_TOOLS = { loadGuard, diagBox, copyText, DIAG_ID, LOADING_CLASS };
+  // v65（T6-f）網址的 hash 帶 ytcas-diag → 自動打開頁面上的診斷框（Claude in Chrome 不必點擊）
+  function wantsDiag(win, C) {
+    try { const h = String((win && win.location && win.location.hash) || ''); return !!(C && C.DIAG_HASH_RE && C.DIAG_HASH_RE.test(h)); } catch (_) { return false; }
+  }
+  // 面板掛上後、hash 改變時呼叫：同一個 videoId＋hash 只自動打開一次（使用者按 × 收起後不再自己打開）
+  function autoDiag(opts) {
+    let lastKey = '';
+    return {
+      check(videoId) {
+        if (!wantsDiag(opts.win, opts.C)) { lastKey = ''; return false; }
+        const key = String(videoId || '') + '|' + opts.win.location.hash;
+        if (key === lastKey) return false;
+        const ok = opts.open();
+        if (ok) lastKey = key;
+        return ok;
+      },
+      reset() { lastKey = ''; },
+    };
+  }
+
+  root.YTCAS_PAGE_TOOLS = { loadGuard, diagBox, copyText, wantsDiag, autoDiag, DIAG_ID, LOADING_CLASS };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

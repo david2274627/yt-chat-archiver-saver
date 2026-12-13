@@ -64,12 +64,15 @@
     const PT = opts.PT || root.YTCAS_PAGE_TOOLS || null;
     const DIAG_BTN_ID = 'ytcas-diag-btn';
     let pageDiag = null;
-    function openPageDiag() {
+    function openPageDiag(auto) {
       if (!PT || !opts.diagSend || !st.panel) return false;
       if (!pageDiag) pageDiag = PT.diagBox({ doc, win, C, send: opts.diagSend });
-      log('page-diag', {});
-      return pageDiag.toggle(st.panel);
+      log('page-diag', auto ? { auto: true } : {});
+      return auto ? pageDiag.open(st.panel) : pageDiag.toggle(st.panel);
     }
+    // v65（T6-f）網址帶 #ytcas-diag → 面板掛上後自動打開診斷框
+    const autoDiag = PT && PT.autoDiag ? PT.autoDiag({ win, C, open: () => openPageDiag(true) }) : null;
+    const onHash = () => { if (autoDiag && st.mounted) autoDiag.check(st.videoId); };
     // 面板第一次載入完成的時間（只收數字）
     function loadedTimes(d) {
       const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
@@ -188,6 +191,7 @@
       st.mounted = true;
       startVodTimer();
       startPopupWatch(); // v49（T6）
+      if (autoDiag) autoDiag.check(st.videoId); // v65
       return true;
     }
 
@@ -195,6 +199,7 @@
       if (!st.mounted && !st.panel) return;
       if (st.guard) { st.guard.destroy(); st.guard = null; }
       if (pageDiag) { pageDiag.destroy(); pageDiag = null; }
+      if (autoDiag) autoDiag.reset();
       if (st.panel) st.panel.remove();
       st.panel = null; st.viewer = null; st.viewerVid = null; st.ready = false;
       doc.querySelectorAll('.ytcas-frame').forEach((e) => e.classList.remove('ytcas-frame', 'ytcas-paused'));
@@ -596,6 +601,7 @@
       if (st.started) return api;
       st.started = true;
       win.addEventListener('message', onMessage);
+      win.addEventListener('hashchange', onHash); // v65
       st.themeMo = new win.MutationObserver(() => sendTheme(false));
       st.themeMo.observe(doc.documentElement, { attributes: true, attributeFilter: ['dark'] });
       // #teaser-carousel 會隨導航重建（F-09）：監看 ytd-watch-metadata；flexy 屬性變化（劇院模式）
@@ -618,6 +624,7 @@
     function destroy() {
       st.destroyed = true;
       win.removeEventListener('message', onMessage);
+      win.removeEventListener('hashchange', onHash);
       if (st.themeMo) st.themeMo.disconnect();
       if (st.metaMo) st.metaMo.disconnect();
       if (st.watchdog) win.clearInterval(st.watchdog);
