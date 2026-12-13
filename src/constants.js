@@ -481,8 +481,15 @@
     L.push('notAllowed: ' + (na.length ? na.join(' | ') : '（無）'));
   }
   // v64（T6-e）「複製診斷結果」：純文字表格＋原始 JSON（貼給審查用）。同樣只有筆數、網域、比例、videoId 4 碼
+  // v66（T6-g）第一行加「範圍：全部場次」與台北時間，避免貼出來被誤會是單場數字
+  C.taipeiTime = function (t) {
+    if (typeof t !== 'number' || !Number.isFinite(t)) return '—';
+    const d = new Date(t + 8 * 3600 * 1000); // 台北 UTC+8，沒有日光節約
+    const p2 = (n) => String(n).padStart(2, '0');
+    return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ':' + p2(d.getUTCSeconds()) + '（台北時間）';
+  };
   C.diagStatsCopyText = function (r) {
-    return '[YT 加強版聊天室 診斷統計]\n' + C.diagStatsText(r) + '\n\n[JSON]\n' + JSON.stringify(r);
+    return '[YT 加強版聊天室 診斷統計] 範圍：全部場次｜時間：' + C.taipeiTime(r && r.at) + '\n' + C.diagStatsText(r) + '\n\n[JSON]\n' + JSON.stringify(r);
   };
 
   // T5.1（審查十一第 10 節）頭像共用的作者識別：只用 @handle 或頻道 id（名稱可能重複，不用）

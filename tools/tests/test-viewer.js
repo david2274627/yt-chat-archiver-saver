@@ -239,6 +239,10 @@
       cp.click();
       await until(() => copied, 1000, '複製');
       eq(copied, self.YTCAS_CONST.diagStatsCopyText(fixture));
+      // v66（T6-g）第一行：範圍與台北時間
+      eq(copied.split('\n')[0], '[YT 加強版聊天室 診斷統計] 範圍：全部場次｜時間：' + self.YTCAS_CONST.taipeiTime(fixture.at));
+      eq([self.YTCAS_CONST.taipeiTime(Date.parse('2026-12-13T15:59:01Z')), self.YTCAS_CONST.taipeiTime(Date.parse('2026-12-31T16:00:00Z')), self.YTCAS_CONST.taipeiTime(null)],
+        ['2026-12-13 23:59:01（台北時間）', '2027-01-01 00:00:00（台北時間）', '—']);
       await until(() => /已複製/.test(box.querySelector('#ytcas-diag-status').textContent), 1000, '已複製');
       delete navigator.clipboard;
       fail = true;
