@@ -298,6 +298,17 @@
   - `imageHosts()` 依 v60 前／後分開統計（`beforeAfter`、`emptySticker.before`／`after`），降落不列頭像（commit `09227f3`）；`emptyGift`：空的禮物圖片分有／沒有圖片元件（commit `d78a3c2`）。
   - SPEC v62、PoC 紀錄第 3 節實機欄、CHANGELOG、測試清單、報告（本段落所在的 commit）。
 
+- T6-d（使用者 2026-12-13 指示；報告 `docs/reports/2026-12-13-t6d-replay-merge-diag.md`）：
+  - 規劃：SPEC 第 8 節新增 T6-d（commit `d265b7e`）。
+  - 重播時合併停在暫時 id 的自己送出訊息（審查十一 42.4，commit `718b9d3`）。
+  - 面板的「診斷統計」區塊、`RT.DIAG_STATS`（commit `0b0247f`）。
+  - SPEC v63、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v63（2026-12-13，T6-d）
+- F-14 自己送出的訊息：重播時合併停在暫時 id 的紀錄（≤ 60 秒、正式 id 為主、依時間順序一對一）。
+- F-20：面板的「診斷統計」區塊（固定 id、供 Claude in Chrome 讀取）。
+- 第 8 節 T6-d：實作完成，待實機。
+
 ### 規格 v62（2026-12-13，審查十一 43～43.1）
 - F-19 第 6 點、第 8 節 T6-c：實機驗收通過（降落自動開的彈出視窗待遇到）；studio 的 `web_accessible_resources` 範圍記為已決定。
 - 第 7 節安全：`imageHosts()` 的執行結果（不是網域問題）與 v60 前／後的分開統計。

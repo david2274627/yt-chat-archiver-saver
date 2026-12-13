@@ -320,6 +320,10 @@
 | T6-c 實機【任何直播】（有機會時）studio 彈出視窗、降落自動開的彈出視窗：面板同樣出現 | ⬜ | studio ✅ 2026-12-13；降落還沒遇到 |
 | v62 自動 (43.1) | `imageHosts()` 依 `firstSeenAt` 分 v60 前／後（`beforeAfter`、`emptySticker.before`／`after`）、`emptyGift`（有圖片元件與沒有的分開）、降落不列頭像、只有筆數（`test-db.html`） | ✅ | 2026-12-13 |
 | v62 實機【不限】SW Console `console.table((await YTCAS_BG.imageHosts()).beforeAfter)`：貼 `gift.giftImage`、`supersticker.stickerSrc`、`gift.authorAvatar`、`membership.authorAvatar` 四列；另貼 `emptyGift` | ⬜ | |
+| T6-d 自動 (v63) | 重播合併暫時 id：≤ 60 秒合併、正式 id 為主、暫時 id 別名、直播的絕對時間＋重播的影片時間、60 秒內同內容兩則依時間一對一（系統誤差 +20 秒也不交叉）、fp 命中也換成正式 id、超過 60 秒／兩個正式 id／不同作者不合併、再看一次不重複、SW 重啟後也找得到（`test-db.html`）；`DIAG_STATS` 只給擴充功能頁面、只有摘要（`test-db.html`）；診斷統計區塊的表格、JSON、重新計算、錯誤狀態（`test-viewer.html`） | ✅ | 2026-12-13 |
+| T6-d 實機【VOD】直播時自己送出、YouTube 沒換 id 的那場（P7 `own-temp-final`），看 VOD 走過那段：面板裡同一則只剩一筆 | ⬜ | |
+| T6-d 實機【不限】面板 ⋯ →「診斷統計」：區塊出現、數字與 SW Console `imageHosts()` 一致；後台同樣 | ⬜ | |
+| T6-d 實機【不限】Claude in Chrome 能否讀到面板（iframe）裡的 `#ytcas-diag-text`；讀不到時後台頁讀不讀得到 | ⬜ | |
 
 ## UI 設計（SPEC 第 10 節）
 | 項目 | 狀態 | 備註 |
