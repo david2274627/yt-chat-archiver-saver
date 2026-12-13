@@ -369,6 +369,83 @@
     r.fp = makeFp(r);
     return r;
   }
+  // v63（T6-d，審查十一 42.4）重播時合併暫時 id：直播時 YouTube 保留本機回顯、沒換成正式 id → 紀錄停在暫時 id；
+  // 之後重播送來正式 id 時對不上，看 VOD 會重複。寫入重播訊息（v1）時，同場次有「暫時 id、只有直播來源、同作者同內容（C.ownKey）」
+  // 的紀錄，且直播的絕對時間與重播換算的絕對時間（開播時間＋影片時間）相差 ≤ 60 秒 → 合併：正式 id 為主、暫時 id 記入 aliasIds。
+  // 兩筆都是正式 id 一律不合併（v50 原則）。同內容多筆時依時間順序一對一：重播依顯示順序寫入，每則取時間窗內**最早**、還沒配過的暫時紀錄
+  const REPLAY_TEMP_MS = 60 * 1000;
+  const REPLAY_TEMP_TTL_MS = 10 * 60 * 1000;
+  const replayTempCaches = new Map(); // videoId → { at, byKey: Map(ownKey → [{ id, ts }]，依 ts 排序) }
+  // 只讀主鍵（openKeyCursor，不載入訊息本體）挑出暫時 id 形狀的，再逐筆確認 isTempRec
+  async function replayTempsFor(store, videoId, now) {
+    const c0 = replayTempCaches.get(videoId);
+    if (c0 && now - c0.at < REPLAY_TEMP_TTL_MS) return c0;
+    const ids = [];
+    await new Promise((res, rej) => {
+      const r = store.index('videoId_type').openKeyCursor(IDBKeyRange.only([videoId, T.TEXT]));
+      r.onerror = () => rej(r.error);
+      r.onsuccess = () => {
+        const cur = r.result;
+        if (!cur) return res();
+        if (isTempId(cur.primaryKey)) ids.push(cur.primaryKey);
+        cur.continue();
+      };
+    });
+    const c = { at: now, byKey: new Map() };
+    for (const id of ids) {
+      const m = await req(store.get(id));
+      if (!isTempRec(m) || num(m.timestampAbs) === null) continue;
+      const k = C.ownKey(m);
+      if (!k) continue;
+      if (!c.byKey.has(k)) c.byKey.set(k, []);
+      c.byKey.get(k).push({ id, ts: m.timestampAbs });
+    }
+    for (const arr of c.byKey.values()) arr.sort((a, b) => a.ts - b.ts);
+    replayTempCaches.delete(videoId);
+    replayTempCaches.set(videoId, c);
+    while (replayTempCaches.size > 20) replayTempCaches.delete(replayTempCaches.keys().next().value);
+    return c;
+  }
+  // 正式（重播）＋暫時（直播）：id、影片時間（offset，重播的比較準）以正式那筆為主；絕對時間、時間來源、phase 用直播那筆
+  // （直播的到達時間是實際時間；phase 依 v54 規則，本套件直播收錄過的以直播的判斷為準）
+  function foldReplay(formal, temp) {
+    const r = clone(formal);
+    for (const k of Object.keys(temp)) if (!SPECIAL.has(k) && !TIME_KEYS.includes(k) && isEmpty(r[k]) && !isEmpty(temp[k])) r[k] = clone(temp[k]);
+    if (num(temp.timestampAbs) !== null) {
+      r.timestampAbs = temp.timestampAbs;
+      if (temp.tsSource) r.tsSource = temp.tsSource; else delete r.tsSource;
+    }
+    if (PHASES.has(temp.phase)) r.phase = temp.phase;
+    r.sources = union(formal.sources, temp.sources);
+    r.firstSeenAt = Math.min(num(formal.firstSeenAt) ?? Infinity, num(temp.firstSeenAt) ?? Infinity);
+    if (!Number.isFinite(r.firstSeenAt)) r.firstSeenAt = r.timestampAbs;
+    r.lastSeenAt = Math.max(num(formal.lastSeenAt) ?? 0, num(temp.lastSeenAt) ?? 0);
+    if (temp.deleted && !r.deleted) { r.deleted = true; r.deletedAt = temp.deletedAt; }
+    r.aliasIds = union(union(formal.aliasIds, temp.aliasIds), [temp.id]).filter((a) => a && a !== r.id);
+    r.fp = makeFp(r);
+    return r;
+  }
+  // 回傳要合併的暫時紀錄（已從快取移除）或 null。rec：已寫入的正式重播紀錄
+  async function findReplayTemp(store, rec, effStart, now) {
+    if (effStart == null || rec.type !== T.TEXT || isTempId(rec.id) || hasTempAlias(rec)) return null;
+    if ((rec.sources || []).some((x) => x === 'live' || x === 'popout')) return null; // 直播時就收過（v50 規則處理）
+    const off = num(rec.offsets && rec.offsets.v1);
+    const key = C.ownKey(rec);
+    if (off === null || !key) return null;
+    const abs = effStart + off * 1000;
+    const c = await replayTempsFor(store, rec.videoId, now);
+    const arr = c.byKey.get(key);
+    if (!arr) return null;
+    for (let i = 0; i < arr.length; i++) {
+      const e = arr[i];
+      if (Math.abs(e.ts - abs) > REPLAY_TEMP_MS) continue;
+      arr.splice(i, 1); i--; // 配過（或已不存在）就不再用
+      const t = await req(store.get(e.id));
+      if (t && t.videoId === rec.videoId && isTempRec(t) && C.ownKey(t) === key) return t;
+    }
+    return null;
+  }
+
   // 寫入中的同場次最近文字訊息（只在 background 記憶體；Service Worker 重啟後由 fixOwnDuplicates 處理遺漏）
   const twinCaches = new Map();
   // v51（T6.2）依 key／id 建索引（v50 每則訊息線性掃描最多 3,000 筆兩次，壓力測試 P95 49 → 68ms）
@@ -604,7 +681,37 @@
               rec = folded;
             }
           }
-          if (ctx.source !== 'replay') rememberTwin(videoId, rec, now);
+          // v63（T6-d，42.4）重播：正式 id 對上直播時停在暫時 id 的紀錄 → 合併（正式 id 為主）
+          if (ctx.source === 'replay' && !ctx.preserve && versionId === 'v1') {
+            if (ex && ex.id !== inc.id && isTempRec(ex) && !isTempId(inc.id) && rec.id === ex.id) {
+              // 依 fp 或別名找到的就是暫時那筆（已合併成一筆、id 還是暫時的）→ 換成正式 id
+              const r = clone(rec);
+              r.id = inc.id;
+              r.aliasIds = union((r.aliasIds || []).filter((a) => a !== inc.id), [ex.id]).filter((a) => a && a !== r.id);
+              r.fp = makeFp(r);
+              store.delete(ex.id);
+              store.put(r);
+              stats.replayTempMerged = (stats.replayTempMerged || 0) + 1;
+              if (pushedAt >= 0) changed[pushedAt] = r; else changed.push(r);
+              rec = r;
+            } else {
+              const temp = await findReplayTemp(store, rec, effStart, now);
+              if (temp) {
+                const folded = foldReplay(rec, temp);
+                store.delete(temp.id);
+                store.put(folded);
+                if (ex) ownRemoved++; else { stats.added--; bytes -= approxSize(rec); }
+                stats.replayTempMerged = (stats.replayTempMerged || 0) + 1;
+                if (pushedAt >= 0) changed[pushedAt] = folded; else changed.push(folded);
+                rec = folded;
+              }
+            }
+          }
+          if (ctx.source !== 'replay') {
+            // 直播寫入新的暫時紀錄、或暫時紀錄被合併掉 → 重播配對用的快取作廢（下次重讀）
+            if (isTempRec(rec) || (rec.aliasIds || []).some(isTempId)) replayTempCaches.delete(videoId);
+            rememberTwin(videoId, rec, now);
+          }
           if (rec.timestampAbs != null) stream.lastMessageAt = Math.max(stream.lastMessageAt || 0, rec.timestampAbs);
           if (session) {
             const o = num(inc.offsets[versionId]);
@@ -1478,6 +1585,7 @@
           if (!real || !temp || C.ownKey(real) !== C.ownKey(temp)) continue;
           s.delete(temp.id);
           s.put(foldTwin(real, temp));
+          replayTempCaches.delete(videoId); // v63：重播配對用的快取作廢
           out.merged++;
           if (p.minute) out.sameMinuteMerged++;
         }
@@ -2402,6 +2510,6 @@
     exportData, importData, parseImport, migrateLegacy,
     // 純函式（測試用）
     util: { hash, normText, makeFp, fallbackId, normalizeIncoming, mergeMessage, resolveVersion, mergeIntervals, coverage,
-      convertLegacyMessage, convertLegacyChannel, isEmpty, foldTwin, ownPairs, isTempId, _resetTwins: () => twinCaches.clear() },
+      convertLegacyMessage, convertLegacyChannel, isEmpty, foldTwin, ownPairs, isTempId, _resetTwins: () => { twinCaches.clear(); replayTempCaches.clear(); }, foldReplay },
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

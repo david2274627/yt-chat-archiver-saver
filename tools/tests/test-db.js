@@ -1439,6 +1439,47 @@
     eq((await BG.fixPhases()).changed, 0, '再跑一次沒有要改的');
   });
 
+  test('T6-d（42.4）重播合併暫時 id：同作者同內容 ≤ 60 秒 → 正式 id 為主、暫時 id 別名；60 秒內兩則依時間一對一；fp 命中也換成正式 id；超過 60 秒、兩個正式 id、不同作者不合併；再看一次不重複', async () => {
+    await resetAll();
+    U._resetTwins();
+    const t0 = Math.floor(1_700_300_000_000 / MIN) * MIN;
+    await DB.saveMessages({ videoId: V, source: 'live', stream: { startedAt: t0, startedAtSource: 'meta' }, messages: [] });
+    eq(self.YTCAS_CONST.effectiveStart(await DB.getStream(V)), t0, '前提：開播時間已知');
+    const own = (o) => Object.assign({ type: 'text', authorHandle: '@me', runs: [{ text: '同一句' }] }, o);
+    const live = (id, sec, o) => own(Object.assign({ id, timestampAbs: t0 + sec * 1000, tsSource: 'arrival', videoOffsetSec: sec, phase: 'live' }, o));
+    const T1 = 'CTMPAAAAAAAAAAAAAAAArp-1', T2 = 'CTMPAAAAAAAAAAAAAAAArp-2', T3 = 'CTMPAAAAAAAAAAAAAAAArp-3', T5 = 'CTMPAAAAAAAAAAAAAAAArp-5', T6 = 'CTMPAAAAAAAAAAAAAAAArp-6';
+    for (const m of [live(T1, 100), live(T2, 130), live(T3, 300, { runs: [{ text: '很遠' }] }), live(T5, 200, { runs: [{ text: '指紋' }] }),
+      live('ChwKlive9', 500, { runs: [{ text: '正式' }] }), live(T6, 700, { runs: [{ text: '別人' }] })]) {
+      await DB.saveMessages({ videoId: V, source: 'live', messages: [m] });
+    }
+    eq((await DB.queryMessages(V)).length, 6, '前提：直播時沒有合併');
+    // 重播：開播時間有 +20 秒的系統誤差。最近原則會把 R1 配給 T2（差 10 秒）；依時間順序應為 R1↔T1、R2↔T2
+    const rp = (id, sec, o) => own(Object.assign({ id, timestampAbs: t0 + sec * 1000, videoOffsetSec: sec }, o));
+    const batch = [rp('ChwKrp1', 120), rp('ChwKrp2', 150), rp('ChwKrp3', 400, { runs: [{ text: '很遠' }] }), rp('ChwKrp5', 200.5, { runs: [{ text: '指紋' }] }),
+      rp('ChwKrp9', 505, { runs: [{ text: '正式' }] }), rp('ChwKrp6', 700, { authorHandle: '@other', runs: [{ text: '別人' }] })];
+    const r = await DB.saveMessages({ videoId: V, source: 'replay', messages: batch });
+    eq(r.replayTempMerged, 3, 'T1、T2、T5');
+    const byId = new Map((await DB.queryMessages(V)).map((m) => [m.id, m]));
+    const a = byId.get('ChwKrp1'), b = byId.get('ChwKrp2'), f = byId.get('ChwKrp5');
+    eq([a.aliasIds, b.aliasIds, f.aliasIds], [[T1], [T2], [T5]], '依時間一對一；fp 命中的也以正式 id 為主');
+    eq([a.timestampAbs, a.tsSource, a.videoOffsetSec, a.offsetSource, a.phase], [t0 + 100000, 'arrival', 120, 'replay', 'live'], '絕對時間用直播、影片時間用重播');
+    eq([a.sources.slice().sort(), f.sources.slice().sort()], [['live', 'replay'], ['live', 'replay']]);
+    assert(!byId.has(T1) && !byId.has(T2) && !byId.has(T5), '暫時紀錄已刪除');
+    assert(byId.has(T3) && byId.has('ChwKrp3'), '超過 60 秒不合併');
+    assert(byId.has('ChwKlive9') && byId.has('ChwKrp9'), '兩個正式 id 不合併');
+    assert(byId.has(T6) && byId.has('ChwKrp6'), '不同作者不合併');
+    eq(byId.size, 9);
+    eq((await DB.getStream(V)).messageCount, 9, '場次則數同步');
+    // 再看一次：以 id 合併、不重複
+    const again = await DB.saveMessages({ videoId: V, source: 'replay', messages: batch.map((m) => Object.assign({}, m)) });
+    eq([again.added, again.replayTempMerged || 0, (await DB.queryMessages(V)).length], [0, 0, 9]);
+    // SW 重新啟動（快取清空）後的新暫時紀錄也找得到
+    U._resetTwins();
+    await DB.saveMessages({ videoId: V, source: 'live', messages: [live('CTMPAAAAAAAAAAAAAAAArp-7', 900, { runs: [{ text: '後來' }] })] });
+    const r7 = await DB.saveMessages({ videoId: V, source: 'replay', messages: [rp('ChwKrp7', 930, { runs: [{ text: '後來' }] })] });
+    eq([r7.replayTempMerged, (await DB.queryMessages(V)).find((m) => m.id === 'ChwKrp7').aliasIds], [1, ['CTMPAAAAAAAAAAAAAAAArp-7']]);
+  });
+
   test('T6.4（35.3 第 1 點、34.3）暫時 id → 正式 id（原地）：正式 id 為主、暫時 id 記為別名 → 之後重播以 id 合併；fixOwnDuplicates 預覽 twinFar 分布與 sameMinute（明確指定才合併）', async () => {
     await resetAll();
     U._resetTwins();
