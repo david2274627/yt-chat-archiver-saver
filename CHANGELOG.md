@@ -293,6 +293,15 @@
   - P6 紀錄名稱（commit `740e9e3`）。
   - SPEC v61、`docs/poc-popout-panel.md`、CHANGELOG、測試清單、dom-notes 5.4、報告（本段落所在的 commit）。
 
+- 審查十一第 43～43.1 節（T6-c 實測、圖片空字串）：
+  - 審查文件與 diag 摘要（commit `911bfab`）。
+  - `imageHosts()` 依 v60 前／後分開統計（`beforeAfter`、`emptySticker.before`／`after`），降落不列頭像（commit `09227f3`）；`emptyGift`：空的禮物圖片分有／沒有圖片元件（commit `d78a3c2`）。
+  - SPEC v62、PoC 紀錄第 3 節實機欄、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v62（2026-12-13，審查十一 43～43.1）
+- F-19 第 6 點、第 8 節 T6-c：實機驗收通過（降落自動開的彈出視窗待遇到）；studio 的 `web_accessible_resources` 範圍記為已決定。
+- 第 7 節安全：`imageHosts()` 的執行結果（不是網域問題）與 v60 前／後的分開統計。
+
 ### 規格 v61（2026-12-12，T6-c）
 - F-19 第 6 點：彈出視窗的優化面板 PoC（位置、退讓、開關、`host=popout`、studio 的父頁 origin、`web_accessible_resources`）。
 - 第 8 節 T6-c：PoC 完成、驗收項目加上 `$`／表符選單／投票卡。

@@ -308,16 +308,18 @@
 | v59 實機【任何直播】（有機會時）降落出去：P4 `raid-popout` 的結果；新場次 P4 `meta-refetch` `kind: missing` | ⬜ | |
 | v59 實機【任何直播】（有機會時）主播斷線時**不要重新整理**，等直播自己恢復：P4 `live-offline false` 與錨點重新採用（P10）；開 P9 看記憶體 | ⬜ | |
 | v60 自動 (42～42.5) | `imageHosts()` 只有網域與筆數（`test-db.html`）；頭像額度用完時超級貼圖仍延遲補送、P1 `stickerLate`（`test-capture.html`）；`viewerRedirect`（`test-viewer.html`）；投票展開／收合只記開始與停止、面板隱藏時也通過（`test-chat-input.html`） | ✅ | 2026-12-12 |
-| v60 實機【不限】SW Console `await YTCAS_BG.imageHosts()`：貼 `notAllowed`、`emptySticker` | ⬜ | |
-| v60 實機【不限】開舊網址 `src/viewer.html?v=…` → 自動變成後台（有側欄） | ⬜ | |
-| v60 實機【任何直播】投票卡點開再收合（P7）：`poll-structure` 有 `expand` 與 `collapse` 各 `start`／`end` | ⬜ | |
+| v60 實機【不限】SW Console `await YTCAS_BG.imageHosts()`：貼 `notAllowed`、`emptySticker` | ✅ | 2026-12-13（43.1：`notAllowed` 空、不是網域問題）|
+| v60 實機【不限】開舊網址 `src/viewer.html?v=…` → 自動變成後台（有側欄） | ✅ | 2026-12-13（43.1）|
+| v60 實機【任何直播】投票卡點開再收合（P7）：`poll-structure` 有 `expand` 與 `collapse` 各 `start`／`end` | ✅ | 2026-12-13（43.1）|
 | T6-c 自動 (v61) | 面板位置（頂部列下緣到底部互動區上緣）、投票卡／表符選單／`$` 不覆蓋、太矮退讓、`PANEL_CLOSE`、destroy 還原（`test-popout-panel.html` 10 項）；真實 `content.js` 以彈出視窗身分載入、頂部列按鈕切換（`test-content-popout.html` 2 項）；`hostOrigin`（`test-viewer.html`） | ✅ | 2026-12-12 |
-| T6-c 實機【任何直播】開彈出視窗：面板蓋住訊息列表、頂部列與輸入列看得到；可以打字送出 | ⬜ | |
-| T6-c 實機【任何直播】彈出視窗：開 `$`、表符選單，都看得到且可操作；關閉後面板恢復 | ⬜ | |
-| T6-c 實機【任何直播】彈出視窗：面板可捲動、點名字篩選；頂部列按鈕關閉／開啟 | ⬜ | |
-| T6-c 實機【任何直播】（有投票時）彈出視窗：投票卡露出、可點開 | ⬜ | |
-| T6-c 實機【任何直播】彈出視窗縮到很矮：面板退讓、原生聊天室還原；拉高後恢復 | ⬜ | |
-| T6-c 實機【任何直播】（有機會時）studio 彈出視窗、降落自動開的彈出視窗：面板同樣出現 | ⬜ | |
+| T6-c 實機【任何直播】開彈出視窗：面板蓋住訊息列表、頂部列與輸入列看得到；可以打字送出 | ✅ | 2026-12-13（43.1）|
+| T6-c 實機【任何直播】彈出視窗：開 `$`、表符選單，都看得到且可操作；關閉後面板恢復 | ✅ | 2026-12-13（43.1）|
+| T6-c 實機【任何直播】彈出視窗：面板可捲動、點名字篩選；頂部列按鈕關閉／開啟 | ✅ | 2026-12-13（43.1）|
+| T6-c 實機【任何直播】（有投票時）彈出視窗：投票卡露出、可點開 | ✅ | 2026-12-13（43.1）|
+| T6-c 實機【任何直播】彈出視窗縮到很矮：面板退讓、原生聊天室還原；拉高後恢復 | ✅ | 2026-12-13（43.1）|
+| T6-c 實機【任何直播】（有機會時）studio 彈出視窗、降落自動開的彈出視窗：面板同樣出現 | ⬜ | studio ✅ 2026-12-13；降落還沒遇到 |
+| v62 自動 (43.1) | `imageHosts()` 依 `firstSeenAt` 分 v60 前／後（`beforeAfter`、`emptySticker.before`／`after`）、`emptyGift`（有圖片元件與沒有的分開）、降落不列頭像、只有筆數（`test-db.html`） | ✅ | 2026-12-13 |
+| v62 實機【不限】SW Console `console.table((await YTCAS_BG.imageHosts()).beforeAfter)`：貼 `gift.giftImage`、`supersticker.stickerSrc`、`gift.authorAvatar`、`membership.authorAvatar` 四列；另貼 `emptyGift` | ⬜ | |
 
 ## UI 設計（SPEC 第 10 節）
 | 項目 | 狀態 | 備註 |
