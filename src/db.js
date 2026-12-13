@@ -1612,7 +1612,8 @@
       b.hosts[host] = (b.hosts[host] || 0) + 1;
     };
     const emptySticker = { count: 0, withAlt: 0, byStream: {} };
-    if (split) { emptySticker.before = 0; emptySticker.after = 0; }
+    const emptyGift = { count: 0, withName: 0 };
+    if (split) { emptySticker.before = 0; emptySticker.after = 0; Object.assign(emptyGift, { before: 0, after: 0, beforeWithName: 0, afterWithName: 0 }); }
     await new Promise((res, rej) => {
       const r = db.transaction('messages').objectStore('messages').openCursor();
       r.onerror = () => rej(r.error);
@@ -1634,13 +1635,22 @@
             emptySticker.byStream[v] = (emptySticker.byStream[v] || 0) + 1;
           }
         }
-        if (type === T.GIFT) bump(type, 'giftImage', m.giftImage);
+        if (type === T.GIFT) {
+          bump(type, 'giftImage', m.giftImage);
+          // v62（43.1 第 2 點）空的禮物圖片分兩種：有圖片元件（alt＝giftName 有值）但 src 沒等到，或根本沒有圖片元件（純文字的禮物訊息）
+          if (!m.giftImage) {
+            emptyGift.count++;
+            if (m.giftName) emptyGift.withName++;
+            if (split) emptyGift[after ? 'after' : 'before']++;
+            if (split && m.giftName) emptyGift[after ? 'afterWithName' : 'beforeWithName']++;
+          }
+        }
         if (type !== T.SYSTEM && type !== T.RAID) bump(type, 'authorAvatar', m.authorAvatar);
         for (const run of Array.isArray(m.runs) ? m.runs : []) if (run && run.emoji) bump(type, 'emoji', run.emoji.src);
         cur.continue();
       };
     });
-    return split ? { byType: out, emptySticker, split: Object.assign({ splitAt }, split) } : { byType: out, emptySticker };
+    return split ? { byType: out, emptySticker, emptyGift, split: Object.assign({ splitAt }, split) } : { byType: out, emptySticker, emptyGift };
   }
 
   async function countAll() {

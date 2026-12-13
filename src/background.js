@@ -852,7 +852,8 @@ async function imageHosts(opts) {
     }
   }
   const beforeAfter = imageBeforeAfter(r.split);
-  return { since: new Date(since).toISOString(), notAllowed, emptySticker: r.emptySticker, beforeAfter, byType: r.byType };
+  // emptyGift：空的禮物圖片中 withName＝有圖片元件（alt 有值）但沒取到 src；其餘＝沒有圖片元件（純文字禮物訊息，正常）
+  return { since: new Date(since).toISOString(), notAllowed, emptySticker: r.emptySticker, emptyGift: r.emptyGift, beforeAfter, byType: r.byType };
 }
 function imageBeforeAfter(split) {
   const out = {};
