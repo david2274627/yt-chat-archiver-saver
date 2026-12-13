@@ -404,6 +404,10 @@
     eq([ds.imageHosts.since, ds.imageHosts.beforeAfter, ds.imageHosts.emptyGift, ds.imageHosts.emptySticker.after], [r.since, r.beforeAfter, r.emptyGift, 0]);
     assert(!('byType' in ds.imageHosts) && Number.isFinite(ds.at), '只有摘要（不含 byType 的網域明細）');
     assert(!/https:|降落文字|禮物名/.test(JSON.stringify(ds)), '不含網址與內容');
+    // v65（T6-f）which 指定 replayMerge → 一起回傳 42.4 合併筆數
+    const dm = await send({ type: 'DIAG_STATS', which: ['imageHosts', 'replayMerge'], since: cut }, CONTENT);
+    assert(dm.imageHosts && dm.replayMerge && dm.replayMerge.total && Array.isArray(dm.replayMerge.streams), JSON.stringify(dm.replayMerge));
+    assert(!('replayMerge' in ds), '沒指定時不算');
     const txt = self.YTCAS_VIEWER_CORE ? self.YTCAS_VIEWER_CORE.diagStatsText(ds) : null;
     if (txt != null) assert(/gift\.giftImage +2\/2 +100 +1\/2 +50/.test(txt) && /emptyGift: count 3 \/ withName 2/.test(txt), '純文字表格');
   });
@@ -1488,6 +1492,19 @@
     await DB.saveMessages({ videoId: V, source: 'live', messages: [live('CTMPAAAAAAAAAAAAAAAArp-7', 900, { runs: [{ text: '後來' }] })] });
     const r7 = await DB.saveMessages({ videoId: V, source: 'replay', messages: [rp('ChwKrp7', 930, { runs: [{ text: '後來' }] })] });
     eq([r7.replayTempMerged, (await DB.queryMessages(V)).find((m) => m.id === 'ChwKrp7').aliasIds], [1, ['CTMPAAAAAAAAAAAAAAAArp-7']]);
+    // v65（T6-f）診斷統計框的「42.4 合併筆數」：場次累計 4（3＋1）、已合併紀錄 4（rp1、rp2、rp5、rp7）、剩暫時 id 2（T3、T6）
+    eq((await DB.getStream(V)).replayTempMerged, 4, '場次累計');
+    const ms = await DB.replayMergeStats();
+    eq(ms.streams, [{ v: String(V).slice(0, 4), merged: 4, folded: 4, tempLeft: 2 }]);
+    eq([ms.total, ms.truncated], [{ streams: 1, merged: 4, folded: 4, tempLeft: 2 }, 0]);
+    assert(!JSON.stringify(ms).includes(V) && !/同一句|CTMP|ChwK/.test(JSON.stringify(ms)), '只有 videoId 4 碼與筆數');
+    const txt = self.YTCAS_CONST.diagStatsText({ at: 1, replayMerge: ms });
+    assert(txt.includes('[42.4 重播合併] 場次 1 / 合併(v65起) 4 / 已合併紀錄 4 / 剩暫時id 2'), txt);
+    assert(new RegExp('^' + String(V).slice(0, 4) + ' +4 +4 +2$', 'm').test(txt), txt);
+    // 只有 v50（直播時）合併、沒有重播來源 → 不算已合併紀錄
+    await DB.saveMessages({ videoId: 'vidMERGE002', source: 'live', messages: [live('ChwKtwin1', 10, { videoId: 'vidMERGE002', aliasIds: ['CTMPAAAAAAAAAAAAAAAArp-8'], runs: [{ text: '雙胞胎' }] })] });
+    const ms2 = await DB.replayMergeStats();
+    eq(ms2.streams.map((x) => x.v), [String(V).slice(0, 4)], '只有直播來源的不算');
   });
 
   test('T6.4（35.3 第 1 點、34.3）暫時 id → 正式 id（原地）：正式 id 為主、暫時 id 記為別名 → 之後重播以 id 合併；fixOwnDuplicates 預覽 twinFar 分布與 sameMinute（明確指定才合併）', async () => {

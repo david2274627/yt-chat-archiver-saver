@@ -726,6 +726,8 @@
         }
         stream.messageCount = Math.max(0, stream.messageCount + stats.added - ownRemoved);
         stream.approxBytes += bytes;
+        // v65（T6-f）42.4 合併筆數（累計，供診斷統計；v65 以前的合併不在內）
+        if (stats.replayTempMerged) stream.replayTempMerged = (num(stream.replayTempMerged) || 0) + stats.replayTempMerged;
         if (session) {
           session.added += stats.added;
           session.merged += stats.merged + stats.unchanged;
@@ -1697,6 +1699,45 @@
   // { total, empty, hosts: { 網域: 筆數 } }；空字串的超級貼圖另記場次（4 碼）與有沒有 alt。只有網域與筆數，不含網址與內容
   // v62（審查十一 43.1 第 1 點）opts.splitAt（epoch ms）：另外依 firstSeenAt 分成 before／after，只有 total／empty 筆數。
   // 降落（raid）的解析器本來就不收作者（沒有頭像欄位可取），authorAvatar 不列入（與 system 相同）
+  // v65（T6-f）42.4 重播合併的確認用統計（診斷統計框）。每場只回傳 videoId 4 碼與筆數：
+  //   merged＝v65 起累計的合併筆數（streams.replayTempMerged）
+  //   folded＝正式 id、別名裡有暫時 id、來源同時有重播與直播（live／popout）的紀錄＝已合併的結果
+  //           （v50 直播時合併、之後又出現在重播的也會算進來，無法區分）
+  //   tempLeft＝還停在暫時 id 的紀錄（isTempRec）
+  // 只讀主鍵（aliasIds、videoId_type 索引的 key cursor）挑候選，再逐筆讀取確認
+  async function replayMergeStats(opts) {
+    const limit = opts && Number.isFinite(opts.limit) ? opts.limit : 30;
+    const db = await open();
+    const t = db.transaction(['messages', 'streams'], 'readonly');
+    const store = t.objectStore('messages');
+    const keys = (index, pick) => new Promise((res, rej) => {
+      const out = [];
+      const r = index.openKeyCursor();
+      r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const c = r.result; if (!c) return res(out); const k = pick(c); if (k) out.push(k); c.continue(); };
+    });
+    const aliasCands = await keys(store.index('aliasIds'), (c) => (isTempId(c.key) && !isTempId(c.primaryKey) ? c.primaryKey : null));
+    const tempCands = await keys(store.index('videoId_type'), (c) => (Array.isArray(c.key) && c.key[1] === T.TEXT && isTempId(c.primaryKey) ? c.primaryKey : null));
+    const by = new Map();
+    const row = (v) => { if (!by.has(v)) by.set(v, { videoId: v, merged: 0, folded: 0, tempLeft: 0 }); return by.get(v); };
+    for (const id of new Set(aliasCands)) {
+      const m = await req(store.get(id));
+      if (!m || !m.videoId) continue;
+      const src = Array.isArray(m.sources) ? m.sources : [];
+      if (src.includes('replay') && src.some((x) => x === 'live' || x === 'popout')) row(m.videoId).folded++;
+    }
+    for (const id of tempCands) {
+      const m = await req(store.get(id));
+      if (isTempRec(m) && m.videoId) row(m.videoId).tempLeft++;
+    }
+    const streams = await req(t.objectStore('streams').getAll());
+    for (const s of streams) { const n = num(s.replayTempMerged); if (n) row(s.videoId).merged = n; }
+    const all = Array.from(by.values()).sort((a, b) => (b.merged + b.folded) - (a.merged + a.folded) || b.tempLeft - a.tempLeft || (a.videoId < b.videoId ? -1 : 1));
+    const total = all.reduce((o, r) => { o.merged += r.merged; o.folded += r.folded; o.tempLeft += r.tempLeft; return o; }, { streams: all.length, merged: 0, folded: 0, tempLeft: 0 });
+    return { total, streams: all.slice(0, limit).map((r) => ({ v: String(r.videoId).slice(0, 4), merged: r.merged, folded: r.folded, tempLeft: r.tempLeft })),
+      truncated: Math.max(0, all.length - limit) };
+  }
+
   async function imageHostStats(opts) {
     const splitAt = opts && Number.isFinite(opts.splitAt) ? opts.splitAt : null;
     const db = await open();
@@ -2506,7 +2547,7 @@
     getStream, listStreams, queryMessages, queryMessagesFromOffset, countMessages, fillAvatars, fixGiftAuthors, fixOwnDuplicates, fixFutureTimes, moveMessages, deleteMessagesIn, updateStream, revokeRaidEnd, queryPinned, countAll, storageSummary, dedupePinnedStore, avatarHostStats,
     resetStream, deleteStreams, reclassifySystem,
     setVersionLabel, linkVideo, unlinkVideo,
-    getChannel, getChannels, putChannel, putChannelIfNewer, channelStats, imageHostStats,
+    getChannel, getChannels, putChannel, putChannelIfNewer, channelStats, imageHostStats, replayMergeStats,
     exportData, importData, parseImport, migrateLegacy,
     // 純函式（測試用）
     util: { hash, normText, makeFp, fallbackId, normalizeIncoming, mergeMessage, resolveVersion, mergeIntervals, coverage,

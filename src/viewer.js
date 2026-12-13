@@ -322,7 +322,7 @@
       dStatus.textContent = '計算中…';
       dRun.disabled = true; dCopy.disabled = true; dLast = null;
       try {
-        const r = await chrome.runtime.sendMessage({ type: RT.DIAG_STATS, which: ['imageHosts'] });
+        const r = await chrome.runtime.sendMessage({ type: RT.DIAG_STATS, which: (C.DIAG_WHICH || ['imageHosts']).slice() });
         if (!r || r.error) throw new Error((r && r.error) || 'no-response');
         dOut.textContent = CORE.diagStatsText(r);
         dLast = r;

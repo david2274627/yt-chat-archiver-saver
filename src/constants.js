@@ -441,10 +441,29 @@
 
   // v63（T6-d）診斷統計的純文字（DIAG_STATS 的回應 → 等寬表格）。只用回應裡的筆數、網域、比例、videoId 4 碼。
   // v64 從 viewer-core.js 移來：面板（iframe）與頁面診斷框（內容腳本）共用
+  // v65（T6-f）診斷統計框要算的項目
+  C.DIAG_WHICH = Object.freeze(['imageHosts', 'replayMerge']);
+  // v65（T6-f）網址的 hash 帶 ytcas-diag（#ytcas-diag 或 #…&ytcas-diag）→ 自動打開頁面上的診斷框
+  C.DIAG_HASH_RE = /(?:^#|&)ytcas-diag(?=$|&|=)/;
   C.diagStatsText = function (r) {
     const L = [];
     const ih = r && r.imageHosts;
-    if (!ih) return '（沒有資料）';
+    const rm = r && r.replayMerge;
+    if (!ih && !rm) return '（沒有資料）';
+    if (ih) diagImageHosts(L, ih);
+    if (rm) {
+      if (ih) L.push('');
+      const t = rm.total || {};
+      L.push('[42.4 重播合併] 場次 ' + (t.streams || 0) + ' / 合併(v65起) ' + (t.merged || 0) + ' / 已合併紀錄 ' + (t.folded || 0) + ' / 剩暫時id ' + (t.tempLeft || 0));
+      const pad = (v, n) => { const s = String(v); return s.length >= n ? s + ' ' : s + ' '.repeat(n - s.length); };
+      if (!(rm.streams || []).length) L.push('（沒有合併或暫時 id 的場次）');
+      else L.push(pad('場次', 8) + pad('合併(v65起)', 13) + pad('已合併紀錄', 12) + '剩暫時id');
+      for (const s of rm.streams || []) L.push(pad(s.v, 8) + pad(s.merged, 13) + pad(s.folded, 12) + s.tempLeft);
+      if (rm.truncated) L.push('…另有 ' + rm.truncated + ' 場');
+    }
+    return L.join('\n');
+  };
+  function diagImageHosts(L, ih) {
     const pad = (v, n) => { const t = v == null ? '—' : String(v); return t.length >= n ? t + ' ' : t + ' '.repeat(n - t.length); };
     L.push('[imageHosts] 切點 ' + (ih.since || '—') + '（依第一次收到的時間）');
     L.push(pad('類型.欄位', 26) + pad('v60前 空/總', 13) + pad('%', 7) + pad('v60後 空/總', 13) + '%');
@@ -460,8 +479,7 @@
       ' / after ' + (eg.after ?? '—') + ' (withName ' + (eg.afterWithName ?? '—') + ')');
     const na = Object.entries(ih.notAllowed || {}).map(([k, hs]) => k + ': ' + Object.entries(hs).map(([h, n]) => h + ' ' + n).join(', '));
     L.push('notAllowed: ' + (na.length ? na.join(' | ') : '（無）'));
-    return L.join('\n');
-  };
+  }
   // v64（T6-e）「複製診斷結果」：純文字表格＋原始 JSON（貼給審查用）。同樣只有筆數、網域、比例、videoId 4 碼
   C.diagStatsCopyText = function (r) {
     return '[YT 加強版聊天室 診斷統計]\n' + C.diagStatsText(r) + '\n\n[JSON]\n' + JSON.stringify(r);

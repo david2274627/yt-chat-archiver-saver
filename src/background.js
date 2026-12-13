@@ -1626,6 +1626,8 @@ const handlers = {
       const r = await imageHosts(Number.isFinite(msg.since) ? { since: msg.since } : undefined);
       out.imageHosts = { since: r.since, beforeAfter: r.beforeAfter, emptySticker: r.emptySticker, emptyGift: r.emptyGift, notAllowed: r.notAllowed };
     }
+    // v65（T6-f）42.4 重播合併筆數（每場只有 videoId 4 碼與筆數）
+    if (which.includes('replayMerge')) out.replayMerge = await DB.replayMergeStats();
     return out;
   },
 

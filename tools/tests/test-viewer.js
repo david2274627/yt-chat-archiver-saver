@@ -227,7 +227,7 @@
       ctl.els.menu.querySelector('#ytcas-diag-open').click();
       assert(ctl.els.menu.hidden, '選單關閉');
       await until(() => box.querySelector('#ytcas-diag-status').dataset.state === 'done', 2000, '完成');
-      eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts']]]);
+      eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts', 'replayMerge']]]);
       assert(!box.hidden && box.querySelector('#ytcas-diag-text').textContent === txt, '表格');
       eq(JSON.parse(box.querySelector('#ytcas-diag-json').textContent), fixture, 'JSON');
       assert(box.innerText.includes('gift.giftImage'), '畫面上看得到（innerText）');
