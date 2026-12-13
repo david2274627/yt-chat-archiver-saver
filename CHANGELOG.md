@@ -310,7 +310,15 @@
 - T6-f（使用者 2026-12-13 指示；報告 `docs/reports/2026-12-13-t6f-diag-hash-replay-merge.md`）：
   - 診斷統計加「42.4 重播合併」筆數（commit `09111b9`）。
   - 網址帶 `#ytcas-diag` 時自動打開頁面上的診斷框（commit `4458077`）。
-  - SPEC v65、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+  - SPEC v65、CHANGELOG、測試清單、報告（commit `348c3c8`）。
+  - 實機（2026-12-13 23:32～23:58）：`#ytcas-diag` 直播與 VOD 都自動打開、文字讀取通過；42.4 帳平（`kCu2`）；「複製診斷結果」通過；載入中狀態未遇到。
+- T6-g（使用者 2026-12-14 指示；報告 `docs/reports/2026-12-14-t6g-copy-scope-time.md`）：
+  - 「複製診斷結果」第一行加「範圍：全部場次」與台北時間（commit `a06350d`）。
+  - SPEC v66、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v66（2026-12-14，T6-g）
+- F-20：「複製診斷結果」第一行加範圍與台北時間；記錄 T6-f 實機結果。
+- 第 8 節 T6-g：實作完成，待實機；T6-f 實機通過。
 
 ### 規格 v65（2026-12-13，T6-f）
 - F-20：網址帶 `#ytcas-diag` 自動打開頁面診斷框；診斷框加 42.4 重播合併筆數（`DB.replayMergeStats`、`streams.replayTempMerged`）。
