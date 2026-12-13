@@ -325,9 +325,12 @@
 | T6-d 實機【不限】面板 ⋯ →「診斷統計」：區塊出現、數字與 SW Console `imageHosts()` 一致；後台同樣 | ⬜ | |
 | T6-d 實機【不限】Claude in Chrome 能否讀到面板（iframe）裡的 `#ytcas-diag-text`；讀不到時後台頁讀不讀得到 | ❌ 讀不到 | 2026-12-13 22:15（54c）：截圖整片空白、無障礙樹無內容 → T6-e 改畫在頁面 |
 | T6-e 自動 (v64) | 頁面診斷框（開、算、複製、錯誤、收起、只有筆數）、載入保護（載入狀態、READY 隱藏、逾時重新載入、放棄後兩個按鈕）、`PANEL_LOADED` 只記數字、檢視器「複製診斷結果」 | ✅ | test-popout-panel 14/14、test-panel 12/12、test-viewer 66/66、test-db 91/91 等 |
-| T6-e 實機【任何直播】直播頁按本套件開關右側「診斷統計」→ Claude in Chrome 讀到 `#ytcas-page-diag-text` | ⬜ | |
+| T6-e 實機【任何直播】直播頁按本套件開關右側「診斷統計」→ Claude in Chrome 讀到 `#ytcas-page-diag-text` | ✅ | 2026-12-13 22:49（54c）：讀得到、與 SW Console 一致（差異是兩次讀取間的新訊息）；按鈕需手動按（面板畫出後分頁不能點擊） |
 | T6-e 實機【不限】「複製診斷結果」貼到記事本：有表格與 `[JSON]` | ⬜ | |
-| T6-e 實機【任何直播】打開直播：面板空白時看得到「正在載入優化面板…」；P4 `panel-ready-time`／`panel-loaded` 有數字 | ⬜ | |
+| T6-e 實機【任何直播】打開直播：面板空白時看得到「正在載入優化面板…」；P4 `panel-ready-time`／`panel-loaded` 有數字 | ⬜ | 2026-12-13 22:49：約 3 秒載好、沒看到載入狀態；空白重現時再看 P4 |
+| T6-f 自動 (v65) | `#ytcas-diag` 自動打開（直播頁、彈出視窗；× 後不再自己打開；hash 改變再打開；沒有 hash 不打開）、`replayMergeStats`（merged／folded／tempLeft、只有 4 碼與筆數、只有直播來源的不算）、`DIAG_STATS` 的 `replayMerge` | ✅ | test-popout-panel 15/15、test-panel 13/13、test-db 91/91 |
+| T6-f 實機【任何直播】網址加 `#ytcas-diag` 開直播 → 不點擊就出現診斷框，Claude in Chrome 讀得到 | ⬜ | |
+| T6-f 實機【VOD】`I0m6` 那場：「已合併紀錄」「剩暫時id」；走過自己送出的那段後再按「重新計算」 | ⬜ | |
 
 ## UI 設計（SPEC 第 10 節）
 | 項目 | 狀態 | 備註 |

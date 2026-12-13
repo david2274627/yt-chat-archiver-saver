@@ -305,7 +305,16 @@
   - SPEC v63、CHANGELOG、測試清單、報告（commit `0cf6840`）。
 - T6-e（使用者 2026-12-13 指示；報告 `docs/reports/2026-12-13-t6e-page-diag-panel-load.md`）：
   - 頁面上的診斷統計框、「複製診斷結果」、面板載入中狀態與逾時重新載入、各階段時間（commit `02b034d`）。
-  - SPEC v64、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+  - SPEC v64、CHANGELOG、測試清單、報告（commit `1134dad`）。
+  - 實機（2026-12-13 22:49）：頁面診斷框讀得到、與 SW Console 一致；面板約 3 秒載好。
+- T6-f（使用者 2026-12-13 指示；報告 `docs/reports/2026-12-13-t6f-diag-hash-replay-merge.md`）：
+  - 診斷統計加「42.4 重播合併」筆數（commit `09111b9`）。
+  - 網址帶 `#ytcas-diag` 時自動打開頁面上的診斷框（commit `4458077`）。
+  - SPEC v65、CHANGELOG、測試清單、報告（本段落所在的 commit）。
+
+### 規格 v65（2026-12-13，T6-f）
+- F-20：網址帶 `#ytcas-diag` 自動打開頁面診斷框；診斷框加 42.4 重播合併筆數（`DB.replayMergeStats`、`streams.replayTempMerged`）。
+- 第 8 節 T6-f：實作完成，待實機；T6-e 頁面診斷框實機通過（複製、載入狀態待實機）。
 
 ### 規格 v64（2026-12-13，T6-e）
 - F-20：診斷統計畫在 YouTube 頁面本身（`#ytcas-page-diag`，按一下才出現）；「複製診斷結果」；`RT.DIAG_STATS` 內容腳本可呼叫。
