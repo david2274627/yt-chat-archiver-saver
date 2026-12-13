@@ -630,28 +630,8 @@
     const a = ancestors && ancestors.length ? String(ancestors[0]) : '';
     return (C.PANEL_HOST_ORIGINS || []).includes(a) ? a : C.YT_ORIGIN;
   }
-  // v63（T6-d）面板「診斷統計」的純文字（DIAG_STATS 的回應 → 等寬表格）。只用回應裡的筆數、網域、比例、videoId 4 碼
-  function diagStatsText(r) {
-    const L = [];
-    const ih = r && r.imageHosts;
-    if (!ih) return '（沒有資料）';
-    const pad = (v, n) => { const t = v == null ? '—' : String(v); return t.length >= n ? t + ' ' : t + ' '.repeat(n - t.length); };
-    L.push('[imageHosts] 切點 ' + (ih.since || '—') + '（依第一次收到的時間）');
-    L.push(pad('類型.欄位', 26) + pad('v60前 空/總', 13) + pad('%', 7) + pad('v60後 空/總', 13) + '%');
-    const ba = ih.beforeAfter || {};
-    const keys = Object.keys(ba);
-    if (!keys.length) L.push('（沒有圖片欄位）');
-    for (const k of keys) { const b = ba[k]; L.push(pad(k, 26) + pad(b.before, 13) + pad(b.beforePct, 7) + pad(b.after, 13) + (b.afterPct == null ? '—' : b.afterPct)); }
-    const es = ih.emptySticker || {};
-    const bs = Object.entries(es.byStream || {}).map(([v, n]) => v + ' ' + n).join(', ');
-    L.push('emptySticker: count ' + (es.count || 0) + ' / withAlt ' + (es.withAlt || 0) + ' / before ' + (es.before ?? '—') + ' / after ' + (es.after ?? '—') + (bs ? ' / byStream ' + bs : ''));
-    const eg = ih.emptyGift || {};
-    L.push('emptyGift: count ' + (eg.count || 0) + ' / withName ' + (eg.withName || 0) + ' / before ' + (eg.before ?? '—') + ' (withName ' + (eg.beforeWithName ?? '—') + ')' +
-      ' / after ' + (eg.after ?? '—') + ' (withName ' + (eg.afterWithName ?? '—') + ')');
-    const na = Object.entries(ih.notAllowed || {}).map(([k, hs]) => k + ': ' + Object.entries(hs).map(([h, n]) => h + ' ' + n).join(', '));
-    L.push('notAllowed: ' + (na.length ? na.join(' | ') : '（無）'));
-    return L.join('\n');
-  }
+  // v63（T6-d）診斷統計的純文字表格；v64 移到 constants.js（內容腳本的頁面診斷框也要用）
+  const diagStatsText = (r) => C.diagStatsText(r);
   const safeImg = (u) => (u && C.isAllowedImageUrl(u) ? u : '');
   // v44（17.1）訊息連結：只接受 http／https（顯示時再檢查一次，舊資料或匯入資料也一樣）
   const safeLink = (u) => {

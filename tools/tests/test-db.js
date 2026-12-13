@@ -397,7 +397,9 @@
     eq(d.since, new Date(self.YTCAS_CONST.V60_DEPLOYED_AT).toISOString(), '預設以 v60 提交時間切分');
     eq(d.beforeAfter['gift.giftImage'].after, '3/4', '測試資料都是現在收的 → 全在 v60 之後');
     // v63（T6-d）面板的診斷區塊：DIAG_STATS 只給擴充功能頁面，內容與 imageHosts() 相同的摘要
-    eq((await send({ type: 'DIAG_STATS' }, CONTENT)).error, 'forbidden', 'content script 不可呼叫');
+    // v64（T6-e）內容腳本也可以呼叫（頁面診斷框）：唯讀、只有統計
+    const dc = await send({ type: 'DIAG_STATS', since: cut }, CONTENT);
+    assert(dc && !dc.error && dc.imageHosts, 'content script 可以呼叫');
     const ds = await send({ type: 'DIAG_STATS', since: cut }, PAGE);
     eq([ds.imageHosts.since, ds.imageHosts.beforeAfter, ds.imageHosts.emptyGift, ds.imageHosts.emptySticker.after], [r.since, r.beforeAfter, r.emptyGift, 0]);
     assert(!('byType' in ds.imageHosts) && Number.isFinite(ds.at), '只有摘要（不含 byType 的網域明細）');
@@ -1088,7 +1090,7 @@
       for (const f of M.listeners.installed) f({ reason: 'update' });
       await until(() => chrome.scripting._calls.length === 3, 2000);
       eq(chrome.scripting._calls.map((c) => [c.target.tabId, c.target.allFrames]), [[10, true], [11, true], [12, true]]);
-      eq(chrome.scripting._calls[0].files, ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/panel.js', 'src/popout-panel.js', 'src/content.js'], '與 manifest 的 content script 相同順序，不含 PoC');
+      eq(chrome.scripting._calls[0].files, ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/page-tools.js', 'src/panel.js', 'src/popout-panel.js', 'src/content.js'], '與 manifest 的 content script 相同順序，不含 PoC');
       chrome.scripting._calls.length = 0;
       for (const f of M.listeners.installed) f({ reason: 'chrome_update' });
       await sleep(50);

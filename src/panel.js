@@ -49,7 +49,8 @@
   }
 
   // opts: { doc, win, C, S, ytOrigin, viewerUrl(videoId) → string, extOrigin, currentVideoId() → string|null,
-  //         streamInfo() → { isLiveBroadcast, endDate }|null, onLog?(reason, data), warnOnce?(key, detail, level) }
+  //         streamInfo() → { isLiveBroadcast, endDate }|null, onLog?(reason, data), warnOnce?(key, detail, level),
+  //         diagSend?(msg) → Promise（v64：頁面診斷框向 background 要統計）, PT?（YTCAS_PAGE_TOOLS；省略＝全域） }
   function create(opts) {
     const doc = opts.doc || document;
     const win = opts.win || window;
@@ -59,12 +60,27 @@
     const FM = C.FM;
     const log = (reason, data) => { try { if (opts.onLog) opts.onLog(reason, data || {}); } catch (_) { /* ignore */ } };
     const isVideoId = (v) => typeof v === 'string' && /^[\w-]{6,20}$/.test(v);
+    // v64（T6-e）面板 iframe 載入保護（載入中狀態、逾時重新載入、各階段時間）與頁面診斷框
+    const PT = opts.PT || root.YTCAS_PAGE_TOOLS || null;
+    const DIAG_BTN_ID = 'ytcas-diag-btn';
+    let pageDiag = null;
+    function openPageDiag() {
+      if (!PT || !opts.diagSend || !st.panel) return false;
+      if (!pageDiag) pageDiag = PT.diagBox({ doc, win, C, send: opts.diagSend });
+      log('page-diag', {});
+      return pageDiag.toggle(st.panel);
+    }
+    // 面板第一次載入完成的時間（只收數字）
+    function loadedTimes(d) {
+      const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+      return { queryMs: n(d.queryMs), indexMs: n(d.indexMs), firstScreenMs: n(d.firstScreenMs), sinceStartMs: n(d.sinceStartMs), n: n(d.n) };
+    }
 
     const st = {
       started: false, destroyed: false,
       mounted: false, paused: false, pauseReason: null,
       videoId: null, dismissedFor: null, // 使用者在這部影片關閉了面板（只對本次頁面有效）
-      panel: null, viewer: null, viewerVid: null, ready: false,
+      panel: null, viewer: null, viewerVid: null, ready: false, guard: null,
       frame: null, iframe: null,
       ro: null, frameMo: null, themeMo: null, metaMo: null, timer: 0, vodTimer: 0, watchdog: 0,
       lastTheme: null, capture: null, lastVod: '', lastChatState: '', expanding: false,
@@ -151,10 +167,19 @@
         st.viewer = doc.createElement('iframe');
         st.viewer.className = 'ytcas-viewer';
         st.viewer.setAttribute('title', '優化面板');
-        st.viewer.setAttribute('allow', '');
+        st.viewer.setAttribute('allow', 'clipboard-write'); // v64：面板的「複製診斷結果」
         st.panel.appendChild(st.viewer);
+        if (PT) {
+          st.guard = PT.loadGuard({ doc, win, container: st.panel, iframe: st.viewer, makeSrc: () => viewerSrc(st.videoId),
+            timeoutMs: opts.loadTimeoutMs || P.LOAD_TIMEOUT_MS, maxRetries: P.LOAD_RETRIES,
+            log: (r, d) => log(r === 'ready' ? 'ready-time' : r, Object.assign({ hidden: !!doc.hidden }, d)),
+            onGiveUp: () => close('load-failed') });
+        }
       }
-      if (st.viewerVid !== st.videoId) { st.ready = false; st.viewer.src = viewerSrc(st.videoId); st.viewerVid = st.videoId; }
+      if (st.viewerVid !== st.videoId) {
+        st.ready = false; st.viewer.src = viewerSrc(st.videoId); st.viewerVid = st.videoId;
+        if (st.guard) st.guard.begin();
+      }
       if (st.panel.parentElement !== frame || st.panel.nextElementSibling !== iframe) frame.insertBefore(st.panel, iframe);
       st.frame = frame; st.iframe = iframe;
       bindObservers();
@@ -168,6 +193,8 @@
 
     function unmount(reason) {
       if (!st.mounted && !st.panel) return;
+      if (st.guard) { st.guard.destroy(); st.guard = null; }
+      if (pageDiag) { pageDiag.destroy(); pageDiag = null; }
       if (st.panel) st.panel.remove();
       st.panel = null; st.viewer = null; st.viewerVid = null; st.ready = false;
       doc.querySelectorAll('.ytcas-frame').forEach((e) => e.classList.remove('ytcas-frame', 'ytcas-paused'));
@@ -358,7 +385,7 @@
     function mountTeaser() {
       const t = isVideoId(st.videoId) ? S.findChatTeaser(doc, C.OPEN_PANEL_LABELS) : null;
       let b = doc.getElementById(TEASER_BTN_ID);
-      if (!t) { if (b) b.remove(); st.anchors.teaser = false; return; }
+      if (!t) { if (b) b.remove(); const d0 = doc.getElementById(DIAG_BTN_ID); if (d0) d0.remove(); st.anchors.teaser = false; return; }
       if (!b || b.previousElementSibling !== t.host) {
         if (b) b.remove();
         ensureStyle(BTN_STYLE_ID, btnCss());
@@ -367,6 +394,18 @@
         t.host.after(b);
       }
       st.anchors.teaser = true;
+      // v64（T6-e）頁面診斷框的開關：面板開著（容器存在）才顯示，放在本套件的開關按鈕後面
+      let db = doc.getElementById(DIAG_BTN_ID);
+      const want = !!(PT && opts.diagSend && st.mounted && st.panel);
+      if (!want) { if (db) db.remove(); return; }
+      if (!db || db.previousElementSibling !== b) {
+        if (db) db.remove();
+        db = entryButton(DIAG_BTN_ID, () => openPageDiag());
+        db.classList.add('ytcas-entry-teaser', 'ytcas-diag-entry');
+        db.textContent = '診斷統計';
+        db.title = '在頁面上顯示診斷統計（只有筆數與比例）';
+        b.after(db);
+      }
     }
     function mountLegacy() {
       const host = doc.querySelector(S.top.showHideButton);
@@ -385,13 +424,13 @@
     }
     function renderEntries() {
       if (!pageHasChat() || !isVideoId(st.videoId)) {
-        for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
+        for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID, DIAG_BTN_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
         st.anchors.teaser = st.anchors.legacy = false;
       } else {
         mountTeaser();
         mountLegacy();
         const label = entryLabel();
-        doc.querySelectorAll('.ytcas-entry').forEach((b) => {
+        doc.querySelectorAll('.ytcas-entry:not(.ytcas-diag-entry)').forEach((b) => {
           if (b.textContent !== label) b.textContent = label;
           b.classList.toggle('ytcas-on', st.mounted && !st.paused);
           b.classList.toggle('ytcas-paused', st.mounted && st.paused);
@@ -518,6 +557,7 @@
         if (!viewerOriginOk(e.origin)) return;
         if (d.type === FM.PANEL_READY) {
           st.ready = true;
+          if (st.guard) st.guard.ready();
           sendTheme(true);
           if (st.capture) toViewer(Object.assign({ type: FM.CAPTURE_STATUS }, st.capture));
           toViewer({ type: FM.PANEL_STATE, paused: st.paused });
@@ -533,6 +573,8 @@
           if (had !== !!st.liveAnchor) log('live-anchor', { set: !!st.liveAnchor });
         }
         else if (d.type === FM.PANEL_CLOSE) close('panel-button');
+        else if (d.type === FM.PAGE_DIAG) openPageDiag();
+        else if (d.type === FM.PANEL_LOADED) log('loaded', loadedTimes(d));
         return;
       }
       // chat frame（youtube.com）
@@ -580,7 +622,7 @@
       if (st.metaMo) st.metaMo.disconnect();
       if (st.watchdog) win.clearInterval(st.watchdog);
       unmount('destroy');
-      for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID, BTN_STYLE_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
+      for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID, BTN_STYLE_ID, DIAG_BTN_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
       if (st.boundVideo) st.boundVideo.removeEventListener('seeked', onSeeked);
     }
 
@@ -591,7 +633,8 @@
       state: () => ({ mounted: st.mounted, paused: st.paused, pauseReason: st.pauseReason, videoId: st.videoId, dismissedFor: st.dismissedFor,
         ready: st.ready, anchors: Object.assign({}, st.anchors), capture: st.capture,
         clip: st.clip ? Object.assign({}, st.clip) : null, input: st.input ? Object.assign({}, st.input) : null, topPopup: st.topPopup, inset: st.inset,
-        liveAnchor: st.liveAnchor ? Object.assign({}, st.liveAnchor) : null }),
+        liveAnchor: st.liveAnchor ? Object.assign({}, st.liveAnchor) : null, guard: st.guard ? st.guard.state() : null }),
+      openPageDiag, // v64（T6-e）
       _clock: clock, _onMessage: onMessage,
     };
     return api;

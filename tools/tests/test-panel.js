@@ -16,6 +16,7 @@
   let vid = 'vidPANEL001';
   const logs = [];
   const warns = [];
+  const diagSent = [];
   const flexy = document.querySelector('ytd-watch-flexy');
   const frame = () => document.querySelector('ytd-live-chat-frame');
   const chat = () => document.querySelector('iframe#chatframe');
@@ -54,6 +55,7 @@
     streamInfo: () => info,
     warnOnce: (k, d, lv) => warns.push([k, lv]),
     onLog: (reason, data) => logs.push(reason),
+    diagSend: (m) => { diagSent.push(m); return Promise.resolve({ at: Date.now(), imageHosts: { since: 'x', beforeAfter: { 'gift.giftImage': { before: '1/2', beforePct: 50, after: '0/1', afterPct: 0 } }, emptySticker: {}, emptyGift: {}, notAllowed: {} } }); },
   });
 
   // ---------------------------------------------------------------- 測試
@@ -74,6 +76,10 @@
 
   test('面板握手（4.3）：PANEL_READY → 送 THEME 與 VOD_TIME；深色切換即時送出；SEEK_TO 跳轉（限制在可回放範圍）', async () => {
     await viewerReady();
+    // v64（T6-e）載入保護：載入狀態在 iframe 下層，READY 後隱藏並記 ready-time
+    const ld = panelEl().querySelector('.ytcas-loading');
+    assert(ld && ld.hidden && panelEl().firstElementChild === ld, '載入狀態（READY 後隱藏）');
+    assert(logs.includes('ready-time'), 'ready-time');
     const w = viewerWin();
     await until(() => w.got.some((m) => m.type === FM.THEME), 2000, 'THEME');
     eq(w.got.find((m) => m.type === FM.THEME).theme, 'light');
@@ -279,10 +285,23 @@
     eq(b.previousElementSibling.tagName.toLowerCase(), 'button-view-model');
     eq(b.textContent, '關閉優化面板');
     assert(b.classList.contains('ytcas-on'), '開啟中：紅色');
+    // v64（T6-e）頁面診斷框的開關：在本套件按鈕右側；按一下 → 畫在面板容器內（頁面 DOM）
+    await until(() => document.getElementById('ytcas-diag-btn'), 2000, '診斷統計按鈕');
+    const dbtn = document.getElementById('ytcas-diag-btn');
+    eq([dbtn.previousElementSibling === b, dbtn.textContent], [true, '診斷統計']);
+    dbtn.click();
+    await until(() => document.getElementById('ytcas-page-diag-status') && document.getElementById('ytcas-page-diag-status').dataset.state === 'done', 2000, '頁面診斷框');
+    assert(document.getElementById('ytcas-page-diag').parentElement === panelEl(), '在面板容器內');
+    assert(document.getElementById('ytcas-page-diag-text').textContent.includes('gift.giftImage'));
+    eq(diagSent.length, 1);
+    eq(b.textContent, '關閉優化面板', '開關按鈕文字不受影響');
+    dbtn.click();
+    assert(document.getElementById('ytcas-page-diag').hidden, '再按一次收起');
     // 聊天室被 ✕ 關閉：iframe 移除 → 面板一併關閉
     chat().remove();
     await until(() => !ctl.state().mounted, 2500, '聊天室關閉 → 面板關閉');
     await until(() => document.getElementById('ytcas-teaser-btn').textContent === '開啟優化面板', 2000, '按鈕文字');
+    assert(!document.getElementById('ytcas-diag-btn') && !document.getElementById('ytcas-page-diag'), '面板關閉 → 診斷按鈕與框移除');
     window.__nativeOpen = 0;
     document.getElementById('ytcas-teaser-btn').click();
     await until(() => ctl.state().mounted, 3000, '展開聊天室並開啟面板');
@@ -305,7 +324,7 @@
     await until(() => !document.getElementById('ytcas-legacy-btn'), 2500, '隱藏的列不掛');
     sh.remove();
     ctl.destroy();
-    assert(!panelEl() && !document.getElementById('ytcas-style') && !document.querySelector('.ytcas-entry, .ytcas-frame, .ytcas-chatframe'), '全部還原');
+    assert(!panelEl() && !document.getElementById('ytcas-style') && !document.querySelector('.ytcas-entry, .ytcas-frame, .ytcas-chatframe, #ytcas-diag-btn, #ytcas-page-diag'), '全部還原');
     eq(getComputedStyle(chat()).clipPath, 'none');
     eq(warns.length, 0, '有錨點時不警告');
   });

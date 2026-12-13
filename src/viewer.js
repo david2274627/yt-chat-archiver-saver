@@ -26,6 +26,20 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  // v64（T6-e）複製文字：navigator.clipboard → 失敗時 textarea＋execCommand('copy')（內嵌 iframe 需要 allow="clipboard-write"）
+  async function copyText(text) {
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (_) { /* 後備 */ }
+    try {
+      const ta = el('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'absolute'; ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return !!ok;
+    } catch (_) { return false; }
+  }
   function glyph(name) { const s = el('span'); s.innerHTML = GLYPH[name]; return s.firstChild; } // 固定字串
 
   // ================================================================ 虛擬清單（高度不一，量測後快取）
@@ -280,8 +294,10 @@
     const dHead = el('div', 'd-head');
     const dTitle = el('span', 'd-title', '診斷統計');
     const dRun = el('button', 'btn sm', '重新計算'); dRun.type = 'button'; dRun.id = 'ytcas-diag-run';
+    // v64（T6-e）複製診斷結果（純文字表格＋JSON），方便貼給審查
+    const dCopy = el('button', 'btn sm', '複製診斷結果'); dCopy.type = 'button'; dCopy.id = 'ytcas-diag-copy'; dCopy.disabled = true;
     const dX = el('button', 'note-x', '×'); dX.type = 'button'; dX.setAttribute('aria-label', '關閉診斷統計');
-    dHead.append(dTitle, dRun, dX);
+    dHead.append(dTitle, dRun, dCopy, dX);
     const dStatus = el('div', 'd-status'); dStatus.id = 'ytcas-diag-status'; dStatus.setAttribute('role', 'status');
     const dOut = el('pre', 'd-out'); dOut.id = 'ytcas-diag-text';
     // 原始資料（JSON）：預設收合，展開後可整段複製
@@ -293,15 +309,23 @@
     panel.appendChild(dBox);
     dX.addEventListener('click', () => { dBox.hidden = true; });
     dRun.addEventListener('click', () => runStats());
+    let dLast = null;
+    dCopy.addEventListener('click', async () => {
+      if (!dLast) return;
+      const ok = await copyText(C.diagStatsCopyText(dLast));
+      dStatus.dataset.state = ok ? 'done' : 'error';
+      dStatus.textContent = ok ? '已複製診斷結果，可以直接貼上' : '無法複製，請展開下方原始資料手動選取';
+    });
     async function runStats() {
       dBox.hidden = false;
       dStatus.dataset.state = 'running';
       dStatus.textContent = '計算中…';
-      dRun.disabled = true;
+      dRun.disabled = true; dCopy.disabled = true; dLast = null;
       try {
         const r = await chrome.runtime.sendMessage({ type: RT.DIAG_STATS, which: ['imageHosts'] });
         if (!r || r.error) throw new Error((r && r.error) || 'no-response');
         dOut.textContent = CORE.diagStatsText(r);
+        dLast = r;
         dJson.textContent = JSON.stringify(r);
         dStatus.dataset.state = 'done';
         dStatus.textContent = '完成：' + new Date(r.at).toLocaleString('zh-TW', { hour12: false });
@@ -310,7 +334,7 @@
         dStatus.textContent = '無法取得（擴充功能可能剛重新載入，請重新整理頁面）';
         dOut.textContent = '';
         dJson.textContent = '';
-      } finally { dRun.disabled = false; }
+      } finally { dRun.disabled = false; dCopy.disabled = !dLast; }
     }
 
     // 後台獨立分頁：場次選擇（T7 改為側欄場次清單）
@@ -558,7 +582,9 @@
     menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); moreBtn.focus(); } });
     miTheme.addEventListener('click', () => { const th = root.YTCAS_THEME && root.YTCAS_THEME.current; if (th) th.cycle(); syncMenu(); });
     miDel.addEventListener('click', () => { S.f.hideDeleted = !S.f.hideDeleted; syncMenu(); apply({ reset: true, toBottom: S.vl.follow }); });
-    miStats.addEventListener('click', () => { closeMenu(); runStats(); });
+    // v64（T6-e）內嵌面板（直播頁、彈出視窗）：診斷統計畫在 YouTube 頁面上（外部工具讀不到面板 iframe 的內容）；
+    // 頁面沒有回應（舊的內容腳本）時才在面板內顯示。後台：面板內
+    miStats.addEventListener('click', () => { closeMenu(); if (!(embed && toTop({ type: C.FM.PAGE_DIAG }))) runStats(); });
 
     // v43（T5.2 (I)）內嵌面板由 background 以 chrome.tabs.create 開啟：嵌在 youtube.com 裡的面板自己開，
     // 新分頁的導覽被視為網頁發起、存取 use_dynamic_url 的資源 → ERR_BLOCKED_BY_CLIENT（16.1 (I)）
@@ -1415,6 +1441,12 @@
         if (S.clock) setMode(wantMode());
         setCurrentCount();
         S.timings.firstScreenMs = performance.now() - t0;
+        // v64（T6-e）第一次載入完成的時間交給 top（P4／P6 記錄，查面板空白；只有數字）
+        if (!S.loadedSent) {
+          S.loadedSent = true;
+          toTop({ type: C.FM.PANEL_LOADED, queryMs: S.timings.queryMs, indexMs: S.timings.indexMs, firstScreenMs: S.timings.firstScreenMs,
+            sinceStartMs: performance.now(), n: S.items.length });
+        }
       } catch (e) {
         console.warn('[ytcas] 檢視器載入失敗', C.asciiOnly(e && e.message));
         S.loading = false;

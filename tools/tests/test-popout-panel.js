@@ -29,15 +29,15 @@
   const panelEl = () => D().getElementById('ytcas-popout-panel');
   const box = () => { const p = panelEl(); return p && !p.hidden ? [p.offsetTop, p.offsetHeight] : null; };
   const vis = (sel) => W().getComputedStyle(q(sel)).visibility;
-  const stub = () => panelEl() && panelEl().firstElementChild.contentWindow;
+  const stub = () => panelEl() && panelEl().querySelector('iframe').contentWindow;
 
   let pp = null;
   const logs = [];
   const states = [];
-  function make() {
-    return W().YTCAS_POPOUT_PANEL.create({ doc: D(), win: W(), C: W().YTCAS_CONST, S: W().YTCAS_SEL, CI: W().YTCAS_CHAT_INPUT, videoId: 'vidPOPOUT01',
+  function make(extra) {
+    return W().YTCAS_POPOUT_PANEL.create(Object.assign({ doc: D(), win: W(), C: W().YTCAS_CONST, S: W().YTCAS_SEL, CI: W().YTCAS_CHAT_INPUT, videoId: 'vidPOPOUT01',
       viewerUrl: (v) => '/tools/tests/popout-fixtures/viewer-stub.html?embed=1&host=popout&v=' + encodeURIComponent(v), extOrigin: location.origin,
-      onLog: (r, d) => logs.push([r, d]), onState: (s) => states.push(s) });
+      onLog: (r, d) => logs.push([r, d]), onState: (s) => states.push(s) }, extra || {}));
   }
 
   test('layout（純函式）：輸入列上方／彈窗上方／沒有輸入區到底／剩餘高度不足退讓（`$` 流程中不退讓）／視窗太矮', async () => {
@@ -65,7 +65,7 @@
     // AC：可打字、可點 `$`（底部互動區上面沒有面板）；訊息列表範圍點到的是面板
     const atInput = D().elementFromPoint(100, 570);
     assert(atInput && q('#panel-pages').contains(atInput), '底部互動區點到原生元素：' + (atInput && atInput.tagName));
-    eq(D().elementFromPoint(100, 200), panelEl().firstElementChild, '訊息列表範圍是面板 iframe');
+    assert(D().elementFromPoint(100, 200) === panelEl().querySelector('iframe'), '訊息列表範圍是面板 iframe');
     assert(D().elementFromPoint(100, 20).closest('yt-live-chat-header-renderer'), '頂部列可點');
   });
 
@@ -79,7 +79,7 @@
     pp.capture({ videoId: 'vidPOPOUT01', capturing: true, reason: null, f12: 'ok', viewMode: 'live' });
     await until(() => stub().__got.some((m) => m.type === 'CAPTURE_STATUS' && m.capturing === true), 2000, 'CAPTURE_STATUS');
     assert(!stub().__got.some((m) => m.type === 'VOD_TIME'), '沒有 VOD_TIME');
-    assert(panelEl().firstElementChild.src.includes('host=popout'), '面板網址帶 host=popout');
+    assert(panelEl().querySelector('iframe').src.includes('host=popout'), '面板網址帶 host=popout');
   });
 
   test('投票卡（#action-panel）出現 → 面板下緣移到投票卡上方（投票卡完整露出）；收起 → 回到原位', async () => {
@@ -148,7 +148,101 @@
     const s = JSON.stringify(logs);
     assert(!s.includes('聊天室') && !s.includes('"$"'), '沒有文字');
     const reasons = Array.from(new Set(logs.map((x) => x[0])));
-    assert(reasons.every((r) => ['panel-open', 'panel-close', 'panel-pause', 'panel-resume', 'layout'].includes(r)), reasons.join(','));
+    assert(reasons.every((r) => ['panel-open', 'panel-close', 'panel-pause', 'panel-resume', 'layout', 'panel-ready-time'].includes(r)), reasons.join(','));
+  });
+
+  // ---------------------------------------------------------------- v64（T6-e）載入保護、頁面診斷框
+  const stubUrl = (q) => (v) => '/tools/tests/popout-fixtures/viewer-stub.html?embed=1&host=popout&v=' + encodeURIComponent(v) + '&' + q;
+  const loading = () => panelEl() && panelEl().querySelector('.ytcas-loading');
+
+  test('v64 載入保護：載入狀態在 iframe 下層；PANEL_READY 後隱藏、記 panel-ready-time（ms、attempt 0）；PANEL_LOADED 只記數字', async () => {
+    reset(); logs.length = 0;
+    pp = make().start();
+    await until(() => loading(), 2000, '載入狀態');
+    assert(panelEl().firstElementChild === loading(), '在 iframe 前面（iframe 有 z-index，載入狀態只在 iframe 沒畫東西時看得到）');
+    eq(W().getComputedStyle(panelEl().querySelector('iframe')).zIndex, '1');
+    await until(() => loading().hidden, 3000, 'READY 後隱藏');
+    const r = logs.find((x) => x[0] === 'panel-ready-time');
+    assert(r && Number.isFinite(r[1].ms) && r[1].attempt === 0 && r[1].hidden === false, JSON.stringify(r));
+    stub().__loaded();
+    await until(() => logs.some((x) => x[0] === 'panel-loaded'), 2000, 'PANEL_LOADED');
+    eq(logs.find((x) => x[0] === 'panel-loaded')[1], { queryMs: 12, indexMs: 3, firstScreenMs: 20, sinceStartMs: 88, n: 5 }, '只有數字（四捨五入）');
+    pp.destroy();
+    assert(!D().querySelector('.ytcas-loading'), 'destroy 後移除');
+  });
+
+  test('v64 逾時重新載入：沒有 PANEL_READY → 逾時（iframeLoaded）→ 重新載入；第 3 次載入才回應 → 記 attempt 2、狀態隱藏', async () => {
+    reset(); logs.length = 0;
+    W().sessionStorage.removeItem('stubLoads:r1');
+    pp = make({ viewerUrl: stubUrl('noready=1&readyAfter=3&tag=r1'), loadTimeoutMs: 400 }).start();
+    await until(() => loading() && /逾時/.test(loading().textContent), 3000, '逾時提示');
+    await until(() => logs.some((x) => x[0] === 'panel-ready-time'), 5000, '第 3 次載入回應');
+    const to = logs.filter((x) => x[0] === 'panel-load-timeout').map((x) => [x[1].attempt, x[1].iframeLoaded]);
+    eq(to, [[0, true], [1, true]], '兩次逾時，iframe 都有載入（＝載入了但沒回應）');
+    eq(logs.find((x) => x[0] === 'panel-ready-time')[1].attempt, 2);
+    assert(loading().hidden, '隱藏');
+    pp.destroy();
+  });
+
+  test('v64 一直沒有回應：重試 2 次後顯示「重新載入面板」「關閉優化面板」；按關閉 → 面板移除、onState on:false', async () => {
+    reset(); logs.length = 0; states.length = 0;
+    W().sessionStorage.removeItem('stubLoads:r2');
+    pp = make({ viewerUrl: stubUrl('noready=1&tag=r2'), loadTimeoutMs: 300 }).start();
+    await until(() => pp.state().guard && pp.state().guard.failed, 4000, '放棄');
+    eq(logs.filter((x) => x[0] === 'panel-load-timeout').length, 3, '3 次逾時（初次＋重試 2 次）');
+    const bs = Array.from(loading().querySelectorAll('button')).map((b) => b.textContent);
+    eq(bs, ['重新載入面板', '關閉優化面板']);
+    assert(!loading().hidden && /沒有回應/.test(loading().textContent));
+    // 重新載入：重新計時
+    loading().querySelector('button').click();
+    await until(() => logs.some((x) => x[0] === 'panel-load-retry'), 1000, 'retry');
+    assert(!pp.state().guard.failed, '重新開始');
+    await until(() => pp.state().guard && pp.state().guard.failed, 4000, '又放棄');
+    Array.from(loading().querySelectorAll('button')).find((b) => b.textContent === '關閉優化面板').click();
+    await until(() => !panelEl(), 1000, '面板移除');
+    eq(states[states.length - 1].on, false);
+    eq(vis('#item-list'), 'visible', '原生列表還原');
+    pp.destroy();
+  });
+
+  test('v64 頁面診斷框：面板送 PAGE_DIAG → 畫在頁面（面板容器內）；表格、複製（文字＋JSON）、再送一次收起；取不到時顯示錯誤；只有筆數', async () => {
+    reset(); logs.length = 0;
+    const C = W().YTCAS_CONST;
+    const fixture = { at: Date.parse('2026-12-13T12:00:00Z'), imageHosts: { since: '2026-12-12T03:57:48.000Z',
+      beforeAfter: { 'gift.giftImage': { before: '222/230', beforePct: 96.5, after: '1/20', afterPct: 5 } },
+      emptySticker: { count: 6, withAlt: 0, byStream: { G1Ov: 1 }, before: 6, after: 0 }, emptyGift: { count: 223, withName: 10, before: 222, after: 1, beforeWithName: 9, afterWithName: 1 }, notAllowed: {} } };
+    let fail = false;
+    const sent = [];
+    pp = make({ diagSend: (m) => { sent.push(m); return fail ? Promise.reject(new Error('x')) : Promise.resolve(fixture); } }).start();
+    await until(() => loading() && loading().hidden, 3000, 'ready');
+    let copied = null;
+    Object.defineProperty(W().navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+    stub().__pageDiag();
+    const box = () => D().getElementById('ytcas-page-diag');
+    await until(() => box() && D().getElementById('ytcas-page-diag-status').dataset.state === 'done', 2000, '完成');
+    assert(box().parentElement === panelEl(), '在面板容器內（頁面 DOM）');
+    eq(W().getComputedStyle(box()).position, 'absolute', '不是 fixed');
+    eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts']]]);
+    eq(D().getElementById('ytcas-page-diag-text').textContent, C.diagStatsText(fixture));
+    assert(box().textContent.includes('gift.giftImage') && box().textContent.includes('emptyGift: count 223'));
+    D().getElementById('ytcas-page-diag-copy').click();
+    await until(() => copied, 1000, '複製');
+    eq(copied, C.diagStatsCopyText(fixture));
+    assert(copied.includes('[JSON]') && copied.includes('"emptyGift"'), copied.slice(0, 80));
+    await until(() => /已複製/.test(D().getElementById('ytcas-page-diag-status').textContent), 1000, '已複製');
+    stub().__pageDiag();
+    await until(() => box().hidden, 1000, '再送一次收起');
+    fail = true;
+    stub().__pageDiag();
+    await until(() => D().getElementById('ytcas-page-diag-status').dataset.state === 'error', 2000, '錯誤');
+    eq([D().getElementById('ytcas-page-diag-text').textContent, D().getElementById('ytcas-page-diag-copy').disabled], ['', true]);
+    assert(!/https?:/.test(box().textContent), '不含網址');
+    box().querySelector('.ytcas-pd-x').click();
+    assert(box().hidden, '× 關閉');
+    eq(logs.filter((x) => x[0] === 'page-diag').length, 3);
+    delete W().navigator.clipboard;
+    pp.destroy();
+    assert(!D().getElementById('ytcas-page-diag'), 'destroy 後移除');
   });
 
   // ---------------------------------------------------------------- 執行

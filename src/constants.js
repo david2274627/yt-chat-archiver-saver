@@ -165,9 +165,15 @@
       LIVE_ANCHOR: 'LIVE_ANCHOR',
       // v52（T6.3，33.1 第 6 點）top → 面板 iframe：{ kind: 'raid-popout' } 一行提示（固定文字由面板決定）
       PANEL_NOTE: 'PANEL_NOTE',
+      // v64（T6-e）面板 iframe → top：PAGE_DIAG＝在頁面上顯示診斷統計（頁面診斷框，內容腳本畫）；
+      // PANEL_LOADED＝第一次載入完成的時間 { queryMs, indexMs, firstScreenMs, n }（P4／P6 記錄，查面板空白）
+      PAGE_DIAG: 'PAGE_DIAG',
+      PANEL_LOADED: 'PANEL_LOADED',
     }),
     // v41（T5）優化面板（F-08、F-09、6.2）
     PANEL: Object.freeze({
+      LOAD_TIMEOUT_MS: 10000,  // v64（T6-e）面板 iframe 送出 PANEL_READY 的等待上限；逾時重新載入（最多 LOAD_RETRIES 次）
+      LOAD_RETRIES: 2,
       COLLAPSE_MIN_H: 200,     // iframe#chatframe 高度低於此值視為摺疊 → 退讓（6.2；v49 T6 定案為 200：劇院模式小框 152、一般最矮約 300）
       // v49（T6，SPEC 6.2、6.3）clip 狀態機與底部互動區量測
       PANEL_MIN_REMAIN_PX: 80,   // 面板剩餘高度（iframe 高度 − bottomZoneHeight）低於此值 → 視同摺疊退讓（v26）
@@ -432,6 +438,34 @@
   };
   // 依最後一次置頂時間（pinnedLastAt，舊資料為 pinnedAt）
   C.pinnedTime = function (p) { return (p && (p.pinnedLastAt || p.pinnedAt || p.timestampAbs)) || 0; };
+
+  // v63（T6-d）診斷統計的純文字（DIAG_STATS 的回應 → 等寬表格）。只用回應裡的筆數、網域、比例、videoId 4 碼。
+  // v64 從 viewer-core.js 移來：面板（iframe）與頁面診斷框（內容腳本）共用
+  C.diagStatsText = function (r) {
+    const L = [];
+    const ih = r && r.imageHosts;
+    if (!ih) return '（沒有資料）';
+    const pad = (v, n) => { const t = v == null ? '—' : String(v); return t.length >= n ? t + ' ' : t + ' '.repeat(n - t.length); };
+    L.push('[imageHosts] 切點 ' + (ih.since || '—') + '（依第一次收到的時間）');
+    L.push(pad('類型.欄位', 26) + pad('v60前 空/總', 13) + pad('%', 7) + pad('v60後 空/總', 13) + '%');
+    const ba = ih.beforeAfter || {};
+    const keys = Object.keys(ba);
+    if (!keys.length) L.push('（沒有圖片欄位）');
+    for (const k of keys) { const b = ba[k]; L.push(pad(k, 26) + pad(b.before, 13) + pad(b.beforePct, 7) + pad(b.after, 13) + (b.afterPct == null ? '—' : b.afterPct)); }
+    const es = ih.emptySticker || {};
+    const bs = Object.entries(es.byStream || {}).map(([v, n]) => v + ' ' + n).join(', ');
+    L.push('emptySticker: count ' + (es.count || 0) + ' / withAlt ' + (es.withAlt || 0) + ' / before ' + (es.before ?? '—') + ' / after ' + (es.after ?? '—') + (bs ? ' / byStream ' + bs : ''));
+    const eg = ih.emptyGift || {};
+    L.push('emptyGift: count ' + (eg.count || 0) + ' / withName ' + (eg.withName || 0) + ' / before ' + (eg.before ?? '—') + ' (withName ' + (eg.beforeWithName ?? '—') + ')' +
+      ' / after ' + (eg.after ?? '—') + ' (withName ' + (eg.afterWithName ?? '—') + ')');
+    const na = Object.entries(ih.notAllowed || {}).map(([k, hs]) => k + ': ' + Object.entries(hs).map(([h, n]) => h + ' ' + n).join(', '));
+    L.push('notAllowed: ' + (na.length ? na.join(' | ') : '（無）'));
+    return L.join('\n');
+  };
+  // v64（T6-e）「複製診斷結果」：純文字表格＋原始 JSON（貼給審查用）。同樣只有筆數、網域、比例、videoId 4 碼
+  C.diagStatsCopyText = function (r) {
+    return '[YT 加強版聊天室 診斷統計]\n' + C.diagStatsText(r) + '\n\n[JSON]\n' + JSON.stringify(r);
+  };
 
   // T5.1（審查十一第 10 節）頭像共用的作者識別：只用 @handle 或頻道 id（名稱可能重複，不用）
   C.avatarAuthorKey = function (m) {

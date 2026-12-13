@@ -231,10 +231,21 @@
       assert(!box.hidden && box.querySelector('#ytcas-diag-text').textContent === txt, '表格');
       eq(JSON.parse(box.querySelector('#ytcas-diag-json').textContent), fixture, 'JSON');
       assert(box.innerText.includes('gift.giftImage'), '畫面上看得到（innerText）');
+      // v64（T6-e）複製診斷結果：純文字表格＋JSON
+      let copied = null;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+      const cp = box.querySelector('#ytcas-diag-copy');
+      assert(!cp.disabled, '有結果才可按');
+      cp.click();
+      await until(() => copied, 1000, '複製');
+      eq(copied, self.YTCAS_CONST.diagStatsCopyText(fixture));
+      await until(() => /已複製/.test(box.querySelector('#ytcas-diag-status').textContent), 1000, '已複製');
+      delete navigator.clipboard;
       fail = true;
       box.querySelector('#ytcas-diag-run').click();
       await until(() => box.querySelector('#ytcas-diag-status').dataset.state === 'error', 2000, '錯誤');
       eq([box.querySelector('#ytcas-diag-text').textContent, sent.length], ['', 2]);
+      assert(box.querySelector('#ytcas-diag-copy').disabled, '沒有結果不可複製');
       assert(!/https?:/.test(box.textContent), '不含網址');
       box.querySelector('.note-x').click();
       assert(box.hidden, '關閉');

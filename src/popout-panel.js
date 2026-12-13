@@ -35,13 +35,18 @@
   }
 
   // opts: { doc, win, C, S, CI（YTCAS_CHAT_INPUT）, videoId, viewerUrl(videoId) → string, extOrigin,
-  //         onLog?(reason, data), onZoneLog?(kind, data), onState?({ on, paused, reason }) }
+  //         onLog?(reason, data), onZoneLog?(kind, data), onState?({ on, paused, reason }),
+  //         diagSend?(msg) → Promise（v64：頁面診斷框）, PT?（YTCAS_PAGE_TOOLS；省略＝全域） }
   function create(opts) {
     const doc = opts.doc || document;
     const win = opts.win || window;
     const C = opts.C, S = opts.S, CI = opts.CI;
     const P = C.PANEL, FM = C.FM;
     const log = (reason, data) => { try { if (opts.onLog) opts.onLog(reason, data || {}); } catch (_) { /* ignore */ } };
+    // v64（T6-e）載入保護與頁面診斷框（src/page-tools.js）
+    const PT = opts.PT || root.YTCAS_PAGE_TOOLS || null;
+    let guard = null, pageDiag = null;
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
     const st = { started: false, destroyed: false, on: true, paused: false, reason: null, mode: null, m: null,
       panel: null, viewer: null, ready: false, capture: null, theme: null, themeMo: null, watchdog: 0, ci: null, lastState: '', box: '' };
 
@@ -81,15 +86,24 @@
       st.viewer = doc.createElement('iframe');
       st.viewer.className = 'ytcas-viewer';
       st.viewer.setAttribute('title', '優化面板');
-      st.viewer.setAttribute('allow', '');
+      st.viewer.setAttribute('allow', 'clipboard-write'); // v64：面板的「複製診斷結果」
       st.viewer.src = opts.viewerUrl(opts.videoId);
       st.ready = false;
       st.panel.appendChild(st.viewer);
       (doc.body || doc.documentElement).appendChild(st.panel);
+      if (PT) {
+        guard = PT.loadGuard({ doc, win, container: st.panel, iframe: st.viewer, makeSrc: () => opts.viewerUrl(opts.videoId),
+          timeoutMs: opts.loadTimeoutMs || P.LOAD_TIMEOUT_MS, maxRetries: P.LOAD_RETRIES,
+          log: (r, d) => log(r === 'ready' ? 'panel-ready-time' : 'panel-' + r, Object.assign({ hidden: !!doc.hidden }, d)),
+          onGiveUp: () => close('load-failed') });
+        guard.begin();
+      }
       log('panel-open', {});
     }
     function unmount(why) {
       if (!st.panel) return;
+      if (guard) { guard.destroy(); guard = null; }
+      if (pageDiag) { pageDiag.destroy(); pageDiag = null; }
       st.panel.remove();
       st.panel = null; st.viewer = null; st.ready = false; st.box = '';
       const s = doc.getElementById(STYLE_ID);
@@ -170,12 +184,24 @@
       if (!d || d.__ytcas !== true) return;
       if (d.type === FM.PANEL_READY) {
         st.ready = true;
+        if (guard) guard.ready();
         sendTheme(true);
         if (st.capture) toViewer(Object.assign({ type: FM.CAPTURE_STATUS }, st.capture));
         toViewer({ type: FM.PANEL_STATE, paused: st.paused });
         toViewer({ type: FM.PANEL_INSET, bottom: 0 }); // 面板不在原生互動區下面：不留白
       } else if (d.type === FM.PANEL_CLOSE) close('panel-button');
+      else if (d.type === FM.PAGE_DIAG) openPageDiag();
+      else if (d.type === FM.PANEL_LOADED) {
+        log('panel-loaded', { queryMs: num(d.queryMs), indexMs: num(d.indexMs), firstScreenMs: num(d.firstScreenMs), sinceStartMs: num(d.sinceStartMs), n: num(d.n) });
+      }
       // SEEK_TO、LIVE_ANCHOR：彈出視窗沒有播放器（面板以 host=popout 自己處理時間碼）
+    }
+
+    function openPageDiag() {
+      if (!PT || !opts.diagSend || !st.panel) return false;
+      if (!pageDiag) pageDiag = PT.diagBox({ doc, win, C, send: opts.diagSend });
+      log('page-diag', {});
+      return pageDiag.toggle(st.panel);
     }
 
     // ---------------------------------------------------------------- 開關
@@ -216,9 +242,9 @@
       if (st.ci) st.ci.stop(); // 還原原生列表
       unmount('destroy');
     }
-    const api = { start, destroy, open, close, toggle, capture, apply,
+    const api = { start, destroy, open, close, toggle, capture, apply, openPageDiag,
       state: () => ({ on: st.on, paused: st.paused, reason: st.reason, mode: st.mode, ready: st.ready, mounted: !!st.panel,
-        hidden: st.panel ? st.panel.hidden : null, box: st.box, capture: st.capture }),
+        hidden: st.panel ? st.panel.hidden : null, box: st.box, capture: st.capture, guard: guard ? guard.state() : null }),
       _onMessage: onMessage };
     return api;
   }

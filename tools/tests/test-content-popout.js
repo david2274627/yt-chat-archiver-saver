@@ -18,7 +18,7 @@
     await until(() => panel() && !panel().hidden && panel().offsetHeight === 490, 3000, '面板位置 ' + (panel() && [panel().offsetTop, panel().offsetHeight]));
     eq([panel().offsetTop, panel().offsetLeft, panel().offsetWidth], [48, 0, 360]);
     eq([vis('#item-list'), vis('yt-live-chat-header-renderer')], ['hidden', 'visible']);
-    const f = panel().firstElementChild;
+    const f = panel().querySelector('iframe');
     assert(/^chrome-extension:\/\/testextid\/src\/viewer\.html\?embed=1&host=popout&v=vidPOPOUT01$/.test(f.src), f.src);
     assert(window.__sent.includes('CAPTURE_START'), '照常收錄：' + window.__sent.join(','));
   });

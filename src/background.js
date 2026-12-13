@@ -1129,7 +1129,7 @@ async function reclassifySystem(opts) {
 // 只有擴充功能頁面（viewer、popup）可以執行破壞性或管理操作；content script（https 頁面）不行
 const isExtensionPage = (sender) => !!sender && sender.id === chrome.runtime.id && !String(sender.url || '').startsWith('https://');
 const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.OPEN_STREAMS, RT.REFRESH_ENDED, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
-  RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER, RT.DIAG_STATS]);
+  RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER]);
 
 // v44（T5.3 (J)）「在後台開啟此場次」失敗：SW console warnOnce（代碼只有 ASCII，不含網址與個人資料）
 const openViewerWarned = new Set();
@@ -1617,6 +1617,7 @@ const handlers = {
   },
 
   // v63（T6-d）面板的「診斷」區塊：原本只能在 SW Console 執行的統計。只回傳筆數、網域、比例、videoId 4 碼（同 imageHosts()）。
+  // v64（T6-e）內容腳本也可以呼叫（頁面上的診斷框，使用者 2026-12-13 指示）：唯讀、只有統計，不在 ADMIN
   // which：要算的項目（目前只有 'imageHosts'）；since：imageHosts 的切點（epoch ms，省略＝C.V60_DEPLOYED_AT）
   async [RT.DIAG_STATS](msg) {
     const out = { at: Date.now() };
@@ -1799,7 +1800,7 @@ try {
 // PoC（src/poc/）的腳本依 frame 有不同的 matches，無法以 allFrames 正確重現，不重新注入（PoC 需要 F5；T9 移除）。
 // v52（T6.3，審查十一 33.1 第 7 點）studio.youtube.com 的彈出式聊天室（只限 /live_chat）
 const YT_TAB_URLS = ['https://www.youtube.com/*', 'https://studio.youtube.com/live_chat*'];
-const REINJECT_FILES = ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/panel.js', 'src/popout-panel.js', 'src/content.js']; // T5：加入 panel.js；v49（T6）chat-input.js；v61（T6-c）popout-panel.js
+const REINJECT_FILES = ['src/constants.js', 'src/selectors.js', 'src/capture.js', 'src/chat-input.js', 'src/page-tools.js', 'src/panel.js', 'src/popout-panel.js', 'src/content.js']; // T5：加入 panel.js；v49（T6）chat-input.js；v61（T6-c）popout-panel.js；v64（T6-e）page-tools.js
 async function reinjectYouTubeTabs(tabIds) {
   const out = { tabs: 0, ok: 0, failed: [] };
   let tabs = [];

@@ -31,7 +31,7 @@
   (async () => {
     const src = await (await realFetch('../../src/constants.js')).text();
     await load(URL.createObjectURL(new Blob([src.replace("YT_ORIGIN: 'https://www.youtube.com'", 'YT_ORIGIN: ' + JSON.stringify(location.origin))], { type: 'text/javascript' })));
-    for (const f of ['../../src/selectors.js', '../../src/db.js', '../../src/panel.js', 'test-e2e-panel.js']) await load(f);
+    for (const f of ['../../src/selectors.js', '../../src/db.js', '../../src/page-tools.js', '../../src/panel.js', 'test-e2e-panel.js']) await load(f);
   })().catch((e) => { document.getElementById('summary').textContent = '載入失敗：' + e.message; });
 </script>
 </body>

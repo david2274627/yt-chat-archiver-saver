@@ -211,7 +211,8 @@
           dlog('P6', 'popout-' + reason, data, { source, videoId: urlVid }); // popout-panel-open／-close／-pause／-resume、popout-layout
         },
         onZoneLog: (kind, data) => { if (diagOn('P7')) dlog('P7', kind, data, { source, videoId: urlVid }); },
-        onState: (s) => { if (hb) hb.setState(s); } });
+        onState: (s) => { if (hb) hb.setState(s); },
+        diagSend: (m) => myRuntime.sendMessage(m) }); // v64（T6-e）頁面診斷框
       hb = headerButton(post, () => popPanel.toggle('header'));
       popPanel.start();
       hb.setState(popPanel.state());
@@ -665,9 +666,10 @@
         currentVideoId: () => { const v = currentVideoId(); return isVideoId(v) ? v : null; },
         streamInfo,
         warnOnce: (k, d, lv) => S.warnOnce(k, d, lv),
+        diagSend: (m) => myRuntime.sendMessage(m), // v64（T6-e）頁面診斷框
         // 只記原因與版面（不含任何內容）
         onLog: (reason, data) => {
-          if (['panel-open', 'panel-close', 'panel-pause', 'panel-resume', 'reinit', 'chat-reload', 'expand-timeout', 'expand-failed'].includes(reason)) {
+          if (['panel-open', 'panel-close', 'panel-pause', 'panel-resume', 'reinit', 'chat-reload', 'expand-timeout', 'expand-failed', 'load-timeout', 'ready-time', 'loaded'].includes(reason)) {
             console.info('[ytcas] 優化面板：' + reason, data);
           }
           dlog('P4', 'panel-' + reason, data, { videoId: currentVideoId() });
