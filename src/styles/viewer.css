@@ -95,3 +95,17 @@ mark .emo-img { vertical-align: -5px; }
 /* T5.1 ⋯ 選單的連線狀態（只有計數，實機排查用） */
 .menu .diag-line { padding: 6px 10px 4px; font-size: var(--ytcas-fs-xs); line-height: 1.4; color: var(--ytcas-text-3);
   border-top: 1px solid var(--ytcas-border); margin-top: 4px; font-variant-numeric: tabular-nums; max-width: 300px; white-space: normal; }
+/* v63（T6-d）診斷統計區塊：版面內的一段（不浮動），內容等寬、可捲動 */
+.p-diagbox { flex: none; max-height: 45%; overflow: auto; padding: 4px var(--ytcas-space-2) 6px var(--ytcas-space-3);
+  font-size: var(--ytcas-fs-xs); line-height: 1.4; color: var(--ytcas-text-2); background: var(--ytcas-surface-2);
+  border-bottom: 1px solid var(--ytcas-border); }
+.p-diagbox[hidden] { display: none; }
+.p-diagbox .d-head { display: flex; align-items: center; gap: 6px; }
+.p-diagbox .d-title { flex: 1; font-weight: 600; color: var(--ytcas-text); }
+.p-diagbox .note-x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.p-diagbox .d-status { color: var(--ytcas-text-3); margin: 2px 0; }
+.p-diagbox .d-status[data-state="error"] { color: var(--ytcas-danger); }
+.p-diagbox .d-out { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: pre; overflow-x: auto;
+  font-variant-numeric: tabular-nums; color: var(--ytcas-text); }
+.p-diagbox .d-det summary { cursor: pointer; color: var(--ytcas-text-3); margin-top: 4px; }
+.p-diagbox .d-json { margin: 2px 0 0; font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }

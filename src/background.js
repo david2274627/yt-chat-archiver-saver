@@ -1129,7 +1129,7 @@ async function reclassifySystem(opts) {
 // 只有擴充功能頁面（viewer、popup）可以執行破壞性或管理操作；content script（https 頁面）不行
 const isExtensionPage = (sender) => !!sender && sender.id === chrome.runtime.id && !String(sender.url || '').startsWith('https://');
 const ADMIN = new Set([RT.DELETE_STREAM, RT.DELETE_STREAMS, RT.OPEN_STREAMS, RT.REFRESH_ENDED, RT.RESET_STREAM, RT.RECLASSIFY_SYSTEM, RT.MIGRATE_LEGACY,
-  RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER]);
+  RT.IMPORT_DATA, RT.EXPORT_STREAM, RT.SET_VERSION_LABEL, RT.LINK_VIDEO, RT.UNLINK_VIDEO, RT.GET_STORAGE_USAGE, RT.DIAG_CONTROL, RT.OPEN_VIEWER, RT.DIAG_STATS]);
 
 // v44（T5.3 (J)）「在後台開啟此場次」失敗：SW console warnOnce（代碼只有 ASCII，不含網址與個人資料）
 const openViewerWarned = new Set();
@@ -1614,6 +1614,18 @@ const handlers = {
   // v57（T7-a，37.7 第 4 點）目前有分頁開著的場次（watch 頁、彈出視窗）：刪除收錄中的場次時另外警告
   async [RT.OPEN_STREAMS]() {
     return { videoIds: Array.from(await openVideoIds()) };
+  },
+
+  // v63（T6-d）面板的「診斷」區塊：原本只能在 SW Console 執行的統計。只回傳筆數、網域、比例、videoId 4 碼（同 imageHosts()）。
+  // which：要算的項目（目前只有 'imageHosts'）；since：imageHosts 的切點（epoch ms，省略＝C.V60_DEPLOYED_AT）
+  async [RT.DIAG_STATS](msg) {
+    const out = { at: Date.now() };
+    const which = Array.isArray(msg.which) && msg.which.length ? msg.which : ['imageHosts'];
+    if (which.includes('imageHosts')) {
+      const r = await imageHosts(Number.isFinite(msg.since) ? { since: msg.since } : undefined);
+      out.imageHosts = { since: r.since, beforeAfter: r.beforeAfter, emptySticker: r.emptySticker, emptyGift: r.emptyGift, notAllowed: r.notAllowed };
+    }
+    return out;
   },
 
   // v57.1（T7-a.1，審查十一 39.1.3）沒有結束時間的舊場次：後台補抓 watch 頁（omit，取不到時間 meta 才 include）。

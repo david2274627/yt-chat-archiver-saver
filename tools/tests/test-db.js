@@ -396,6 +396,14 @@
     const d = await BG.imageHosts();
     eq(d.since, new Date(self.YTCAS_CONST.V60_DEPLOYED_AT).toISOString(), '預設以 v60 提交時間切分');
     eq(d.beforeAfter['gift.giftImage'].after, '3/4', '測試資料都是現在收的 → 全在 v60 之後');
+    // v63（T6-d）面板的診斷區塊：DIAG_STATS 只給擴充功能頁面，內容與 imageHosts() 相同的摘要
+    eq((await send({ type: 'DIAG_STATS' }, CONTENT)).error, 'forbidden', 'content script 不可呼叫');
+    const ds = await send({ type: 'DIAG_STATS', since: cut }, PAGE);
+    eq([ds.imageHosts.since, ds.imageHosts.beforeAfter, ds.imageHosts.emptyGift, ds.imageHosts.emptySticker.after], [r.since, r.beforeAfter, r.emptyGift, 0]);
+    assert(!('byType' in ds.imageHosts) && Number.isFinite(ds.at), '只有摘要（不含 byType 的網域明細）');
+    assert(!/https:|降落文字|禮物名/.test(JSON.stringify(ds)), '不含網址與內容');
+    const txt = self.YTCAS_VIEWER_CORE ? self.YTCAS_VIEWER_CORE.diagStatsText(ds) : null;
+    if (txt != null) assert(/gift\.giftImage +2\/2 +100 +1\/2 +50/.test(txt) && /emptyGift: count 3 \/ withName 2/.test(txt), '純文字表格');
   });
 
   test('F-11：v2.6.0 匯出 JSON 匯入；格式錯誤時不寫入任何資料', async () => {

@@ -204,6 +204,43 @@
     assert(!ctl.els.pin.hidden && ctl.els.pin.innerText.includes('今晚的規則'), '置頂卡片');
   });
 
+  test('T6-d 診斷統計：⋯ 選單 →「診斷統計」→ 區塊顯示純文字表格與 JSON（固定 id）；重新計算；取不到時顯示錯誤；不含網址', async () => {
+    const fixture = { at: Date.parse('2026-12-13T12:00:00Z'), imageHosts: { since: '2026-12-12T03:57:48.000Z',
+      beforeAfter: { 'gift.giftImage': { before: '222/230', beforePct: 96.5, after: '1/20', afterPct: 5 }, 'supersticker.stickerSrc': { before: '6/40', beforePct: 15, after: '0/0', afterPct: null } },
+      emptySticker: { count: 6, withAlt: 0, byStream: { G1Ov: 1, gXhO: 5 }, before: 6, after: 0 },
+      emptyGift: { count: 223, withName: 10, before: 222, after: 1, beforeWithName: 9, afterWithName: 1 }, notAllowed: {} } };
+    const txt = CORE.diagStatsText(fixture);
+    assert(/^gift\.giftImage +222\/230 +96\.5 +1\/20 +5$/m.test(txt), '表格列：' + txt);
+    assert(/^supersticker\.stickerSrc +6\/40 +15 +0\/0 +—$/m.test(txt), '沒有資料的比例顯示 —');
+    assert(txt.includes('emptySticker: count 6 / withAlt 0 / before 6 / after 0 / byStream G1Ov 1, gXhO 5'), txt);
+    assert(txt.includes('emptyGift: count 223 / withName 10 / before 222 (withName 9) / after 1 (withName 1)'), txt);
+    assert(txt.includes('notAllowed: （無）'));
+    eq(CORE.diagStatsText(null), '（沒有資料）');
+    const sent = [];
+    const realSend = chrome.runtime.sendMessage;
+    let fail = false;
+    chrome.runtime.sendMessage = (m) => { sent.push(JSON.parse(JSON.stringify(m))); return fail ? Promise.reject(new Error('x')) : Promise.resolve(fixture); };
+    try {
+      const box = ctl.els.panel.querySelector('#ytcas-diag-box');
+      assert(box && box.hidden, '預設隱藏');
+      ctl.els.moreBtn.click();
+      ctl.els.menu.querySelector('#ytcas-diag-open').click();
+      assert(ctl.els.menu.hidden, '選單關閉');
+      await until(() => box.querySelector('#ytcas-diag-status').dataset.state === 'done', 2000, '完成');
+      eq(sent.map((m) => [m.type, m.which]), [['DIAG_STATS', ['imageHosts']]]);
+      assert(!box.hidden && box.querySelector('#ytcas-diag-text').textContent === txt, '表格');
+      eq(JSON.parse(box.querySelector('#ytcas-diag-json').textContent), fixture, 'JSON');
+      assert(box.innerText.includes('gift.giftImage'), '畫面上看得到（innerText）');
+      fail = true;
+      box.querySelector('#ytcas-diag-run').click();
+      await until(() => box.querySelector('#ytcas-diag-status').dataset.state === 'error', 2000, '錯誤');
+      eq([box.querySelector('#ytcas-diag-text').textContent, sent.length], ['', 2]);
+      assert(!/https?:/.test(box.textContent), '不含網址');
+      box.querySelector('.note-x').click();
+      assert(box.hidden, '關閉');
+    } finally { chrome.runtime.sendMessage = realSend; }
+  });
+
   test('互動：膠囊切換、點名稱建立使用者 chip、關鍵字高亮（debounce）、⋯ 選單隱藏已刪除、置頂展開', async () => {
     ctl.els.pills.sc.click(); await frame();
     eq(rows(ctl).filter((r) => !r.classList.contains('phase')).length, 3, 'SC／禮物 3 則');

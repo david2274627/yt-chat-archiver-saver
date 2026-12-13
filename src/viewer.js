@@ -275,6 +275,44 @@
     note.append(noteText, noteX);
     panel.appendChild(note);
 
+    // v63（T6-d）診斷區塊：純文字表格＋JSON，元素有固定 id。只有筆數、網域、比例、videoId 4 碼（background 的 DIAG_STATS）
+    const dBox = el('section', 'p-diagbox'); dBox.id = 'ytcas-diag-box'; dBox.hidden = true; dBox.setAttribute('aria-label', '診斷統計');
+    const dHead = el('div', 'd-head');
+    const dTitle = el('span', 'd-title', '診斷統計');
+    const dRun = el('button', 'btn sm', '重新計算'); dRun.type = 'button'; dRun.id = 'ytcas-diag-run';
+    const dX = el('button', 'note-x', '×'); dX.type = 'button'; dX.setAttribute('aria-label', '關閉診斷統計');
+    dHead.append(dTitle, dRun, dX);
+    const dStatus = el('div', 'd-status'); dStatus.id = 'ytcas-diag-status'; dStatus.setAttribute('role', 'status');
+    const dOut = el('pre', 'd-out'); dOut.id = 'ytcas-diag-text';
+    // 原始資料（JSON）：預設收合，展開後可整段複製
+    const dDet = el('details', 'd-det'); dDet.id = 'ytcas-diag-raw';
+    dDet.appendChild(el('summary', null, '原始資料（JSON）'));
+    const dJson = el('pre', 'd-json'); dJson.id = 'ytcas-diag-json';
+    dDet.appendChild(dJson);
+    dBox.append(dHead, dStatus, dOut, dDet);
+    panel.appendChild(dBox);
+    dX.addEventListener('click', () => { dBox.hidden = true; });
+    dRun.addEventListener('click', () => runStats());
+    async function runStats() {
+      dBox.hidden = false;
+      dStatus.dataset.state = 'running';
+      dStatus.textContent = '計算中…';
+      dRun.disabled = true;
+      try {
+        const r = await chrome.runtime.sendMessage({ type: RT.DIAG_STATS, which: ['imageHosts'] });
+        if (!r || r.error) throw new Error((r && r.error) || 'no-response');
+        dOut.textContent = CORE.diagStatsText(r);
+        dJson.textContent = JSON.stringify(r);
+        dStatus.dataset.state = 'done';
+        dStatus.textContent = '完成：' + new Date(r.at).toLocaleString('zh-TW', { hour12: false });
+      } catch (e) {
+        dStatus.dataset.state = 'error';
+        dStatus.textContent = '無法取得（擴充功能可能剛重新載入，請重新整理頁面）';
+        dOut.textContent = '';
+        dJson.textContent = '';
+      } finally { dRun.disabled = false; }
+    }
+
     // 後台獨立分頁：場次選擇（T7 改為側欄場次清單）
     // v57（T7-a）backend.html 用側欄場次清單（src/sessions.js，opts.noPick）→ 不建下拉選單
     let pick = null;
@@ -296,7 +334,10 @@
     miDel.append('隱藏已刪除訊息', miDelChk);
     // T5.1：連線狀態（實機排查用，只有計數）
     const miDiag = el('div', 'diag-line'); miDiag.setAttribute('role', 'note');
-    menu.append(miTheme, miDel, miDiag);
+    // v63（T6-d）診斷統計：SW Console 才拿得到的統計直接顯示在面板（之後的面板測試由 Claude in Chrome 讀取 #ytcas-diag-box）
+    const miStats = el('button'); miStats.type = 'button'; miStats.setAttribute('role', 'menuitem'); miStats.id = 'ytcas-diag-open';
+    miStats.append('診斷統計', el('span', 'val', '…'));
+    menu.append(miTheme, miDel, miStats, miDiag);
     if (embed) {
       menu.appendChild(el('hr'));
       const miOpen = el('button'); miOpen.type = 'button'; miOpen.setAttribute('role', 'menuitem');
@@ -517,6 +558,7 @@
     menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); moreBtn.focus(); } });
     miTheme.addEventListener('click', () => { const th = root.YTCAS_THEME && root.YTCAS_THEME.current; if (th) th.cycle(); syncMenu(); });
     miDel.addEventListener('click', () => { S.f.hideDeleted = !S.f.hideDeleted; syncMenu(); apply({ reset: true, toBottom: S.vl.follow }); });
+    miStats.addEventListener('click', () => { closeMenu(); runStats(); });
 
     // v43（T5.2 (I)）內嵌面板由 background 以 chrome.tabs.create 開啟：嵌在 youtube.com 裡的面板自己開，
     // 新分頁的導覽被視為網頁發起、存取 use_dynamic_url 的資源 → ERR_BLOCKED_BY_CLIENT（16.1 (I)）
