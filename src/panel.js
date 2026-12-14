@@ -88,6 +88,8 @@
       ro: null, frameMo: null, themeMo: null, metaMo: null, timer: 0, vodTimer: 0, watchdog: 0,
       lastTheme: null, capture: null, lastVod: '', lastChatState: '', expanding: false,
       pageStart: Date.now(), anchorWarned: false, anchors: { teaser: false, legacy: false, header: false },
+      // v67（T6-h）開關按鈕防閃爍：settleUntil 之前維持 shown（上一次顯示的狀態），settleTimer 到期後重畫
+      settleUntil: 0, settleTimer: 0, shown: null, held: false,
       liveAnchor: null, // v50（30.4）{ videoId, wallA }：面板回報的直播牆上時間錨點
       boundVideo: null,
       // v49（T6）chat frame 的 CHAT_INPUT_STATE、頁面層付款視窗、目前的 clip 狀態、面板底部留白
@@ -211,6 +213,8 @@
       stopPopupWatch(); // v49（T6）
       st.clip = null; st.inset = -1;
       if (st.mounted) log('panel-close', { reason });
+      // v67（T6-h）不是使用者關的（換頁時聊天室 iframe 暫時高度 0 等）→ 按鈕文字先不改
+      if (st.mounted && reason !== 'destroy' && st.dismissedFor !== st.videoId) settle();
       st.mounted = false; st.paused = false; st.pauseReason = null;
       st.frame = null; st.iframe = null;
     }
@@ -311,6 +315,7 @@
       if (st.destroyed) return;
       const vid = opts.currentVideoId();
       if (vid !== st.videoId) {
+        if (st.videoId != null) settle(); // v67（T6-h）
         st.videoId = vid;
         st.dismissedFor = null; // 換影片：預設開啟（不記住）
         st.capture = null;
@@ -343,17 +348,21 @@
 
     // ---------------------------------------------------------------- 開關
     function open(reason) {
+      unsettle(); // v67：使用者點按 → 按鈕立即反映
       st.dismissedFor = null;
       if (!chatOpen()) return expandChatThenOpen();
       evaluate(reason || 'open');
       return true;
     }
     function close(reason) {
+      unsettle();
       st.dismissedFor = st.videoId;
       evaluate(reason || 'close');
     }
+    // v67（T6-h）防閃爍期間按鈕仍顯示「關閉優化面板」→ 點按依畫面上的狀態（關閉），不依暫時的內部狀態
+    const shownOn = () => !!(st.held && st.shown && st.shown.pressed);
     function toggle(reason) {
-      if (st.mounted) close(reason || 'toggle'); else open(reason || 'toggle');
+      if (st.mounted || shownOn()) close(reason || 'toggle'); else open(reason || 'toggle');
     }
     // 聊天室已關閉（✕）：先按影片下方卡片的原生「開啟面板」展開聊天室，再開啟優化面板（F-09）
     function expandChatThenOpen() {
@@ -376,6 +385,29 @@
       if (st.paused) return st.pauseReason === 'theater' ? '劇院模式下無法使用優化面板' : '聊天室太小，無法使用優化面板';
       return '關閉優化面板';
     }
+    // v67（T6-h）換頁、換影片、面板被自動移除後 ENTRY_SETTLE_MS 內，按鈕維持上一次顯示的狀態（避免閃出「開啟優化面板」）；
+    // 到期後依當時狀態重畫。使用者點按（open／close）立即解除
+    function settle() {
+      st.settleUntil = Date.now() + (P.ENTRY_SETTLE_MS || 0);
+      if (st.settleTimer) win.clearTimeout(st.settleTimer);
+      st.settleTimer = win.setTimeout(() => { st.settleTimer = 0; if (!st.destroyed) renderEntries(); }, (P.ENTRY_SETTLE_MS || 0) + 20);
+    }
+    function unsettle() {
+      st.settleUntil = 0;
+      if (st.settleTimer) { win.clearTimeout(st.settleTimer); st.settleTimer = 0; }
+    }
+    function entryView() {
+      const v = { label: entryLabel(), on: st.mounted && !st.paused, paused: st.mounted && st.paused, pressed: st.mounted,
+        reason: st.mounted ? st.pauseReason : null };
+      // 只擋「面板開著 → 沒開」這個方向；變成開著（含退讓中）立即顯示，不延後
+      if (st.shown && st.shown.pressed && !v.pressed && Date.now() < st.settleUntil) {
+        if (!st.held) { st.held = true; log('entry-hold', { ms: P.ENTRY_SETTLE_MS }); }
+        return st.shown;
+      }
+      st.held = false;
+      st.shown = v;
+      return v;
+    }
     function entryButton(id, onClick) {
       const b = doc.createElement('button');
       b.type = 'button';
@@ -394,7 +426,7 @@
       if (!b || b.previousElementSibling !== t.host) {
         if (b) b.remove();
         ensureStyle(BTN_STYLE_ID, btnCss());
-        b = entryButton(TEASER_BTN_ID, () => { if (st.mounted && !st.paused) close('teaser'); else open('teaser'); });
+        b = entryButton(TEASER_BTN_ID, () => { if ((st.mounted && !st.paused) || (shownOn() && st.shown.on)) close('teaser'); else open('teaser'); });
         b.classList.add('ytcas-entry-teaser');
         t.host.after(b);
       }
@@ -431,15 +463,16 @@
       if (!pageHasChat() || !isVideoId(st.videoId)) {
         for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID, DIAG_BTN_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
         st.anchors.teaser = st.anchors.legacy = false;
+        st.held = false;
       } else {
         mountTeaser();
         mountLegacy();
-        const label = entryLabel();
+        const v = entryView();
         doc.querySelectorAll('.ytcas-entry:not(.ytcas-diag-entry)').forEach((b) => {
-          if (b.textContent !== label) b.textContent = label;
-          b.classList.toggle('ytcas-on', st.mounted && !st.paused);
-          b.classList.toggle('ytcas-paused', st.mounted && st.paused);
-          b.setAttribute('aria-pressed', String(st.mounted));
+          if (b.textContent !== v.label) b.textContent = v.label;
+          b.classList.toggle('ytcas-on', v.on);
+          b.classList.toggle('ytcas-paused', v.paused);
+          b.setAttribute('aria-pressed', String(v.pressed));
         });
         checkAnchors();
       }
@@ -457,7 +490,9 @@
     function postChatState() {
       const { iframe } = els();
       if (!iframe || !iframe.contentWindow) return;
-      const s = { on: st.mounted, paused: st.paused, reason: st.pauseReason };
+      // v67（T6-h）防閃爍期間，聊天室頂部列的按鈕也顯示與下方按鈕相同的狀態
+      const h = st.held && st.shown;
+      const s = h ? { on: h.pressed, paused: h.paused, reason: h.reason } : { on: st.mounted, paused: st.paused, reason: st.pauseReason };
       const key = JSON.stringify(s);
       if (key === st.lastChatState) return;
       st.lastChatState = key;
@@ -628,6 +663,7 @@
       if (st.themeMo) st.themeMo.disconnect();
       if (st.metaMo) st.metaMo.disconnect();
       if (st.watchdog) win.clearInterval(st.watchdog);
+      unsettle();
       unmount('destroy');
       for (const id of [TEASER_BTN_ID, LEGACY_BTN_ID, BTN_STYLE_ID, DIAG_BTN_ID]) { const b = doc.getElementById(id); if (b) b.remove(); }
       if (st.boundVideo) st.boundVideo.removeEventListener('seeked', onSeeked);
@@ -640,7 +676,8 @@
       state: () => ({ mounted: st.mounted, paused: st.paused, pauseReason: st.pauseReason, videoId: st.videoId, dismissedFor: st.dismissedFor,
         ready: st.ready, anchors: Object.assign({}, st.anchors), capture: st.capture,
         clip: st.clip ? Object.assign({}, st.clip) : null, input: st.input ? Object.assign({}, st.input) : null, topPopup: st.topPopup, inset: st.inset,
-        liveAnchor: st.liveAnchor ? Object.assign({}, st.liveAnchor) : null, guard: st.guard ? st.guard.state() : null }),
+        liveAnchor: st.liveAnchor ? Object.assign({}, st.liveAnchor) : null, guard: st.guard ? st.guard.state() : null,
+        entry: st.shown ? Object.assign({}, st.shown) : null, entryHeld: !!st.held }), // v67（T6-h）
       openPageDiag, // v64（T6-e）
       _clock: clock, _onMessage: onMessage,
     };

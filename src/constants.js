@@ -191,6 +191,8 @@
       ANCHOR_EDGE_SEC: 15,
       ANCHOR_GRACE_MS: 8000,   // 頁面載入後多久仍找不到任何開關錨點才 warnOnce
       EXPAND_WAIT_MS: 5000,    // 從影片下方卡片展開聊天室後，等待 iframe 出現的上限
+      // v67（T6-h）換頁、換影片或面板被自動移除（非使用者關閉）後，開關按鈕維持原本文字的時間；使用者點按立即更新
+      ENTRY_SETTLE_MS: 1500,
       SYNC_SMOOTH_MAX_PX: 1500, // 時間軸同步：距離在此以內平滑捲動，否則直接跳
       // v43（T5.2）：播放位置與預期（上一次＋經過時間）差超過此秒數視為跳轉（seeked 沒觸發時的後備）
       SEEK_JUMP_SEC: 3,

@@ -300,7 +300,9 @@
     // 聊天室被 ✕ 關閉：iframe 移除 → 面板一併關閉
     chat().remove();
     await until(() => !ctl.state().mounted, 2500, '聊天室關閉 → 面板關閉');
-    await until(() => document.getElementById('ytcas-teaser-btn').textContent === '開啟優化面板', 2000, '按鈕文字');
+    // v67（T6-h）不是使用者關的 → ENTRY_SETTLE_MS 內維持原文字，之後才改
+    eq(document.getElementById('ytcas-teaser-btn').textContent, '關閉優化面板', '防閃爍期間維持');
+    await until(() => document.getElementById('ytcas-teaser-btn').textContent === '開啟優化面板', C.PANEL.ENTRY_SETTLE_MS + 1500, '按鈕文字');
     assert(!document.getElementById('ytcas-diag-btn') && !document.getElementById('ytcas-page-diag'), '面板關閉 → 診斷按鈕與框移除');
     window.__nativeOpen = 0;
     document.getElementById('ytcas-teaser-btn').click();
@@ -313,6 +315,43 @@
     assert(!tb.classList.contains('ytcas-on') && tb.textContent.includes('劇院模式'), '劇院模式文字');
     flexy.removeAttribute('theater');
     await until(() => !ctl.state().paused, 2500);
+  });
+
+  test('v67 換頁防閃爍：聊天室 iframe 暫時高度 0（換頁）→ 面板移除再掛回，按鈕全程不出現「開啟優化面板」；使用者點按立即反映', async () => {
+    await until(() => ctl.state().mounted && !ctl.state().paused, 2000, '面板開著');
+    const b = () => document.getElementById('ytcas-teaser-btn');
+    await until(() => b() && b().textContent === '關閉優化面板', 2000, '按鈕');
+    const seen = [];
+    const mo = new MutationObserver((recs) => {
+      for (const r of recs) {
+        if (!r.target.classList || !r.target.classList.contains('ytcas-entry')) continue;
+        for (const n of r.addedNodes) if (n.nodeType === 3) seen.push(n.data);
+      }
+    });
+    mo.observe(document.body, { subtree: true, childList: true });
+    chat().style.display = 'none';
+    await until(() => !ctl.state().mounted, 2500, '暫時高度 0 → 面板移除');
+    eq([b().textContent, ctl.state().entryHeld], ['關閉優化面板', true], '維持原文字');
+    await sleep(100);
+    eq(chat().contentWindow.got.filter((m) => m.type === FM.PANEL_STATE).pop().on, true, '頂部列同樣維持 on');
+    await sleep(300);
+    chat().style.display = '';
+    await until(() => ctl.state().mounted, 2500, '恢復 → 重新掛上');
+    await sleep(C.PANEL.ENTRY_SETTLE_MS + 100); // 防閃爍期間結束後重畫一次
+    mo.disconnect();
+    assert(!seen.includes('開啟優化面板'), '過程中沒有閃出：' + JSON.stringify(seen));
+    eq([b().textContent, ctl.state().entryHeld], ['關閉優化面板', false]);
+    assert(logs.includes('entry-hold'), '記錄 entry-hold');
+    // 使用者點按：立即反映（不受防閃爍影響）
+    chat().style.display = 'none';
+    await until(() => !ctl.state().mounted && ctl.state().entryHeld, 2500, '再次暫時移除');
+    b().click(); // 畫面上是「關閉優化面板」→ 依畫面關閉
+    eq([ctl.state().dismissedFor, b().textContent, ctl.state().entryHeld], [vid, '開啟優化面板', false], '使用者關閉：立即');
+    chat().style.display = '';
+    await sleep(1200);
+    assert(!ctl.state().mounted, '使用者關閉後不自動重開');
+    b().click();
+    eq([ctl.state().mounted, b().textContent], [true, '關閉優化面板'], '使用者開啟：立即');
   });
 
   test('v65 網址帶 #ytcas-diag：hash 改變 → 面板上自動打開診斷框；拿掉 hash 不影響；面板重新掛上（換影片）→ 再打開一次', async () => {
